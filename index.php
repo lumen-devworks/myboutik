@@ -635,6 +635,16 @@ const PRODUCT_THUMBS_DDL = "CREATE TABLE IF NOT EXISTS product_thumbs (
     data TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 )";
+// Petite photo d'un produit supprime alors qu'il avait deja ete commande : les
+// commandes du vendeur la montrent encore, puis elle est effacee
+// DELETED_THUMB_KEEP_DAYS jours apres la fin de toutes ses commandes.
+const DELETED_PRODUCT_THUMBS_DDL = "CREATE TABLE IF NOT EXISTS deleted_product_thumbs (
+    product_id VARCHAR(36) PRIMARY KEY,
+    boutique_id VARCHAR(36) NOT NULL,
+    data TEXT NOT NULL,
+    deleted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)";
+const DELETED_THUMB_KEEP_DAYS = 7;
 const ORDER_EVENTS_DDL = "CREATE TABLE IF NOT EXISTS order_events (
     id SERIAL PRIMARY KEY,
     order_id VARCHAR(36) NOT NULL,
@@ -1570,6 +1580,7 @@ function route_install() {
     "CREATE INDEX IF NOT EXISTS idx_items_order ON order_items(order_id)",
     ORDER_EVENTS_DDL,
     PRODUCT_THUMBS_DDL,
+    DELETED_PRODUCT_THUMBS_DDL,
     "CREATE INDEX IF NOT EXISTS idx_order_events_order ON order_events(order_id)",
     "CREATE TABLE IF NOT EXISTS abandoned_carts (
         id VARCHAR(36) PRIMARY KEY,
@@ -2166,7 +2177,7 @@ function shop_purge_statements($in) {
         "DELETE FROM promo_code_customers WHERE promo_code_id IN (SELECT id FROM promo_codes WHERE boutique_id IN $in)",
         "DELETE FROM ad_expense_products WHERE ad_expense_id IN (SELECT id FROM ad_expenses WHERE boutique_id IN $in)",
     ];
-    foreach (['product_images', 'product_reviews', 'product_categories', 'products', 'suppliers', 'supplier_orders', 'customers', 'delivery_assignments', 'delivery_fees_paid',
+    foreach (['product_images', 'product_reviews', 'product_categories', 'deleted_product_thumbs', 'products', 'suppliers', 'supplier_orders', 'customers', 'delivery_assignments', 'delivery_fees_paid',
               'delivery_persons', 'orders', 'abandoned_carts', 'abandoned_settings', 'contacts', 'contact_roles', 'account_transactions', 'accounts', 'expenses', 'ad_expenses',
               'promo_codes', 'product_promotions', 'newsletter_subscribers', 'contact_messages', 'visits', 'activity_log', 'boutique_members'] as $table) {
         $sql[] = "DELETE FROM $table WHERE boutique_id IN $in";
@@ -2193,6 +2204,7 @@ function account_purge($userId) {
     if (!$email) return false;
     // Tables creees a la demande : elles doivent exister avant la transaction.
     q(PRODUCT_THUMBS_DDL);
+    q(DELETED_PRODUCT_THUMBS_DDL);
     q(ORDER_EVENTS_DDL);
     $pdo = db();
     $pdo->beginTransaction();
@@ -2218,7 +2230,9 @@ function purge_due_accounts() {
     } catch (PDOException $e) {
         return 0;
     }
-    return count(array_filter(array_map('account_purge', $due))) + purge_due_boutiques();
+    $purged = count(array_filter(array_map('account_purge', $due))) + purge_due_boutiques();
+    purge_deleted_product_thumbs();
+    return $purged;
 }
 
 // ============================================================
@@ -2285,6 +2299,7 @@ function boutique_purge($boutiqueId) {
     $row = q("SELECT name, owner_user_id FROM boutiques WHERE id=? AND status='deletion_pending' AND deletion_requested_at IS NOT NULL", [$boutiqueId])->fetch();
     if (!$row) return false;
     q(PRODUCT_THUMBS_DDL);
+    q(DELETED_PRODUCT_THUMBS_DDL);
     q(ORDER_EVENTS_DDL);
     $pdo = db();
     $pdo->beginTransaction();
@@ -2820,6 +2835,7 @@ function products_delete($pl) {
     $b = body();
     $bt = require_boutique_owned($b['boutique_id'] ?? '', $pl['sub']);
     $p = product_owned($b['id'] ?? '', $bt['id']);
+    keep_deleted_product_thumb($p, $bt['id']);
     q("DELETE FROM product_variants WHERE product_id=?", [$p['id']]);
     q("DELETE FROM product_images WHERE product_id=?", [$p['id']]);
     try { q("DELETE FROM product_thumbs WHERE product_id=?", [$p['id']]); } catch (PDOException $e) { /* table creee a la premiere miniature */ }
@@ -2827,6 +2843,53 @@ function products_delete($pl) {
     q("DELETE FROM product_reviews WHERE product_id=?", [$p['id']]);
     q("DELETE FROM products WHERE id=?", [$p['id']]);
     ok(null, 'Produit supprime');
+}
+// Produit deja commande : seule une petite photo (environ 30 Ko) est gardee pour
+// ses commandes, les grandes photos partent avec le produit. Un echec ici ne doit
+// jamais empecher la suppression.
+function keep_deleted_product_thumb($p, $boutiqueId) {
+    try {
+        if (!q("SELECT 1 FROM order_items WHERE product_id=? LIMIT 1", [$p['id']])->fetchColumn()) return;
+        $source = (string)($p['image_url'] ?? '');
+        $thumb = null;
+        if (str_starts_with($source, 'data:')) {
+            try {
+                $cached = q("SELECT data FROM product_thumbs WHERE product_id=? AND source_hash=?", [$p['id'], md5($source)])->fetchColumn();
+            } catch (PDOException $e) {
+                $cached = false;
+            }
+            $small = $cached ?: make_thumbnail($source);
+            // Pas de miniature : photo d'origine deja petite, gardee telle quelle.
+            $thumb = $small ? 'data:image/jpeg;base64,'.$small : (strlen($source) <= 150000 ? $source : null);
+        } elseif (preg_match('#^https?://#i', $source)) {
+            $thumb = $source;
+        }
+        if (!$thumb) return;
+        q(DELETED_PRODUCT_THUMBS_DDL);
+        q("INSERT INTO deleted_product_thumbs (product_id,boutique_id,data) VALUES (?,?,?)
+           ON CONFLICT (product_id) DO UPDATE SET data=EXCLUDED.data, deleted_at=NOW()", [$p['id'], $boutiqueId, $thumb]);
+    } catch (Throwable $e) {
+        error_log('[MYBOUTIK] photo de produit supprime: '.$e->getMessage());
+    }
+}
+// Efface la petite photo quand toutes les commandes du produit sont terminees
+// depuis DELETED_THUMB_KEEP_DAYS jours (et au plus tot autant de jours apres la suppression).
+function purge_deleted_product_thumbs() {
+    $final = "'".implode("','", ORDER_FINAL_STATUSES)."'";
+    try {
+        return q("DELETE FROM deleted_product_thumbs d
+                  WHERE d.deleted_at < NOW() - (?::text || ' days')::interval
+                    AND NOT EXISTS (
+                      SELECT 1 FROM order_items oi JOIN orders o ON o.id=oi.order_id
+                      WHERE oi.product_id=d.product_id
+                        AND (o.status NOT IN ($final)
+                             OR COALESCE(o.delivered_at, (SELECT MAX(e.created_at) FROM order_events e WHERE e.order_id=o.id), o.created_at)
+                                > NOW() - (?::text || ' days')::interval))",
+                 [DELETED_THUMB_KEEP_DAYS, DELETED_THUMB_KEEP_DAYS])->rowCount();
+    } catch (PDOException $e) {
+        if ($e->getCode() === '42P01') return 0; // table pas encore creee : aucun produit supprime
+        throw $e;
+    }
 }
 
 function products_stock_adjust($pl) {
@@ -3068,6 +3131,7 @@ function route_image($action) {
         case 'gallery':       image_gallery(); break;
         case 'product_main':  image_product_main(); break;
         case 'product_thumb': image_product_thumb(); break;
+        case 'item_thumb':    image_item_thumb(); break;
         default: fail('Action inconnue', 404);
     }
 }
@@ -3133,10 +3197,39 @@ function image_product_main() {
 // La miniature est creee a la premiere demande puis gardee : les suivantes ne
 // lisent que ces quelques Ko. Sans miniature possible, la photo d'origine est servie.
 function image_product_thumb() {
+    if (!serve_product_thumb($_GET['id'] ?? '', true, IMAGE_CACHE_SECONDS)) output_data_uri_image(null);
+}
+// Article d'une commande, pour le vendeur : produit en vente, masque, ou supprime
+// (petite photo gardee, voir keep_deleted_product_thumb()). L'identifiant du
+// produit est long et impossible a deviner.
+function image_item_thumb() {
     $id = $_GET['id'] ?? '';
-    $hash = q("SELECT md5(p.image_url) FROM products p JOIN boutiques b ON b.id=p.boutique_id
-               WHERE p.id=? AND p.status='active' AND b.status='active'", [$id])->fetchColumn();
+    if (serve_product_thumb($id, false, 86400)) return;
+    try {
+        $kept = q("SELECT data FROM deleted_product_thumbs WHERE product_id=?", [$id])->fetchColumn();
+    } catch (PDOException $e) {
+        $kept = null;
+    }
+    if ($kept && preg_match('#^https?://#i', $kept)) redirect_to_image($kept, 86400);
+    output_data_uri_image($kept ?: null, 86400);
+}
+function redirect_to_image($url, $maxAge) {
+    header('Cache-Control: public, max-age='.(int)$maxAge);
+    header('Location: '.$url, true, 302);
+    exit;
+}
+// Sert la miniature du produit et termine la reponse ; false si le produit n'existe pas.
+function serve_product_thumb($id, $activeOnly, $maxAge) {
+    $filter = $activeOnly ? " AND p.status='active' AND b.status='active'" : '';
+    $row = q("SELECT md5(p.image_url) AS hash, CASE WHEN p.image_url LIKE 'data:%' THEN NULL ELSE p.image_url END AS external
+              FROM products p JOIN boutiques b ON b.id=p.boutique_id WHERE p.id=?$filter", [$id])->fetch();
+    if (!$row) return false;
+    $hash = $row['hash'];
     if (!$hash) output_data_uri_image(null);
+    if ($row['external'] !== null) {
+        if (preg_match('#^https?://#i', $row['external'])) redirect_to_image($row['external'], $maxAge);
+        output_data_uri_image(null);
+    }
     try {
         $thumb = q("SELECT data FROM product_thumbs WHERE product_id=? AND source_hash=?", [$id, $hash])->fetchColumn();
     } catch (PDOException $e) {
@@ -3146,11 +3239,11 @@ function image_product_thumb() {
     if (!$thumb) {
         $source = q("SELECT image_url FROM products WHERE id=?", [$id])->fetchColumn();
         $thumb = make_thumbnail($source);
-        if (!$thumb) output_data_uri_image($source, IMAGE_CACHE_SECONDS);
+        if (!$thumb) output_data_uri_image($source, $maxAge);
         q("INSERT INTO product_thumbs (product_id,source_hash,data) VALUES (?,?,?)
            ON CONFLICT (product_id) DO UPDATE SET source_hash=EXCLUDED.source_hash, data=EXCLUDED.data, created_at=NOW()", [$id, $hash, $thumb]);
     }
-    output_data_uri_image('data:image/jpeg;base64,'.$thumb, IMAGE_CACHE_SECONDS);
+    output_data_uri_image('data:image/jpeg;base64,'.$thumb, $maxAge);
 }
 function make_thumbnail($dataUri) {
     if (!function_exists('imagecreatefromstring') || !preg_match('#^data:image/[a-zA-Z0-9.+-]+;base64,(.+)$#', (string)$dataUri, $m)) return null;
@@ -4075,7 +4168,9 @@ function orders_list($pl) {
     // chaque sorte) sans avoir a rappeler orders_get() pour chaque ligne.
     $sql = "SELECT o.*,
               CAST(EXISTS(SELECT 1 FROM order_items oi JOIN products p ON p.id=oi.product_id WHERE oi.order_id=o.id AND p.is_physical=1) AS INT) AS has_physical,
-              CAST(EXISTS(SELECT 1 FROM order_items oi JOIN products p ON p.id=oi.product_id WHERE oi.order_id=o.id AND p.is_digital=1) AS INT) AS has_digital
+              CAST(EXISTS(SELECT 1 FROM order_items oi JOIN products p ON p.id=oi.product_id WHERE oi.order_id=o.id AND p.is_digital=1) AS INT) AS has_digital,
+              (SELECT COALESCE(SUM(oi.qty),0) FROM order_items oi WHERE oi.order_id=o.id) AS item_count,
+              (SELECT oi.product_id FROM order_items oi WHERE oi.order_id=o.id ORDER BY oi.id LIMIT 1) AS first_product_id
             FROM orders o WHERE o.boutique_id=?";
     $params = [$bt['id']];
     if ($status !== '' && $status !== 'all') { $sql .= " AND o.status=?"; $params[] = $status; }
@@ -4085,13 +4180,23 @@ function orders_list($pl) {
     }
     $sql .= " ORDER BY o.created_at DESC LIMIT 500";
     $rows = q($sql, $params)->fetchAll();
+    foreach ($rows as &$r) $r['first_thumb_url'] = order_item_thumb_url($r['first_product_id']);
+    unset($r);
     ok($rows);
+}
+// Petite photo d'un article commande (voir image_item_thumb()).
+function order_item_thumb_url($productId) {
+    return $productId ? public_image_base().'item_thumb&id='.urlencode($productId) : '';
 }
 
 function orders_get($pl) {
     $bt = require_boutique_owned($_GET['boutique_id'] ?? '', $pl['sub']);
     $o = order_owned($_GET['id'] ?? '', $bt['id']);
-    $o['items'] = q("SELECT * FROM order_items WHERE order_id=?", [$o['id']])->fetchAll();
+    // variant_name : la variante choisie, a mettre en evidence (couleur, taille...).
+    $o['items'] = q("SELECT oi.*, v.name AS variant_name FROM order_items oi LEFT JOIN product_variants v ON v.id=oi.variant_id
+                     WHERE oi.order_id=? ORDER BY oi.id", [$o['id']])->fetchAll();
+    foreach ($o['items'] as &$it) $it['thumb_url'] = order_item_thumb_url($it['product_id']);
+    unset($it);
     $o['delivery'] = q("SELECT da.*, dp.name AS delivery_person_name, dp.phone AS delivery_person_phone
                          FROM delivery_assignments da LEFT JOIN delivery_persons dp ON dp.id = da.delivery_person_id
                          WHERE da.order_id=?", [$o['id']])->fetch();
@@ -6715,6 +6820,7 @@ function admin_delete_demo_data() {
         foreach (['delivery_assignments', 'orders', 'customers', 'visits', 'abandoned_carts', 'activity_log', 'contact_messages', 'newsletter_subscribers'] as $tbl) {
             q("DELETE FROM $tbl WHERE boutique_id=?", [$bt['id']]);
         }
+        try { q("DELETE FROM deleted_product_thumbs WHERE boutique_id=?", [$bt['id']]); } catch (PDOException $e) { /* table creee a la premiere suppression */ }
         $productIds = q("SELECT id FROM products WHERE boutique_id=?", [$bt['id']])->fetchAll(PDO::FETCH_COLUMN);
         foreach ($productIds as $pid) {
             q("DELETE FROM product_variants WHERE product_id=?", [$pid]);

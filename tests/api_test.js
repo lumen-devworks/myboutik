@@ -131,6 +131,29 @@ const reviews = async s => (await call('/shop?action=reviews&slug=' + s.shop.slu
   const dir = await (await fetch(API + '/directory?action=boutiques')).text();
   check('l\'annuaire ne contient pas de photo', !dir.includes('data:image'), dir.length);
 
+  console.log('Photos des commandes');
+  const dress = await call('/products?action=create', { boutique_id: seller.shop.id, name: 'Robe pagne', price: 18000, stock_qty: 10, status: 'active', is_physical: 1, image_url: png(800), variants: [{ name: 'Rouge / M', price: 18000, stock_qty: 5 }] }, seller.jwt);
+  const dressFull = await call('/products?action=get&boutique_id=' + seller.shop.id + '&id=' + dress.data.id, null, seller.jwt);
+  const red = (dressFull.data.variants || [])[0] || {};
+  const bought = await call('/shop?action=checkout', { slug: seller.shop.slug, customer: { name: 'Mariam Toure', phone: '+225 07 31 32 33 34', address: 'Yopougon' }, items: [{ product_id: dress.data.id, variant_id: red.id, qty: 2 }] });
+  check('commande d\'une variante', bought.success && red.name === 'Rouge / M', bought);
+  const ordersList = (await call('/orders?action=list&boutique_id=' + seller.shop.id, null, seller.jwt)).data || [];
+  const dressRow = ordersList.find(o => o.customer_name === 'Mariam Toure') || {};
+  check('la liste des commandes donne la photo et le nombre d\'articles', String(dressRow.first_thumb_url).includes('item_thumb') && Number(dressRow.item_count) === 2 && !JSON.stringify(ordersList).includes('data:image'), dressRow);
+  const dressOrder = await call('/orders?action=get&boutique_id=' + seller.shop.id + '&id=' + dressRow.id, null, seller.jwt);
+  const dressItem = ((dressOrder.data || {}).items || [])[0] || {};
+  check('la commande montre la variante choisie', dressItem.variant_name === 'Rouge / M' && dressItem.product_name === 'Robe pagne - Rouge / M', dressItem);
+  const itemPhoto = await imageReq(dressItem.thumb_url);
+  check('la photo de l\'article s\'affiche en petit', itemPhoto.status === 200 && itemPhoto.type === 'image/jpeg' && itemPhoto.longest === 400, itemPhoto);
+  check('suppression du produit commande', (await call('/products?action=delete', { boutique_id: seller.shop.id, id: dress.data.id }, seller.jwt)).success);
+  check('le produit supprime quitte la boutique', !((await call('/shop?action=products&slug=' + seller.shop.slug)).data || []).some(p => p.id === dress.data.id));
+  const keptPhoto = await imageReq(dressItem.thumb_url);
+  check('la commande garde une petite photo', keptPhoto.status === 200 && keptPhoto.type === 'image/jpeg' && keptPhoto.longest === 400, keptPhoto);
+  check('le nettoyage ne l\'efface pas pendant la commande', (await admin('account_deletion_list')).success && (await imageReq(dressItem.thumb_url)).status === 200);
+  const neverSold = await call('/products?action=create', { boutique_id: seller.shop.id, name: 'Jamais vendu', price: 1000, status: 'active', image_url: png(500) }, seller.jwt);
+  await call('/products?action=delete', { boutique_id: seller.shop.id, id: neverSold.data.id }, seller.jwt);
+  check('un produit jamais commande ne garde rien', (await fetch(API + '/image?action=item_thumb&id=' + neverSold.data.id)).status === 404);
+
   console.log('Plan du site pour Google');
   const sitemap = async () => (await fetch(API + '/sitemap')).text();
   const shopLoc = 'b=' + seller.shop.slug;

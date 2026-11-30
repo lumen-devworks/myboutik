@@ -605,6 +605,7 @@ const I18N = {
     col_status: 'Statut',
     col_date: 'Date',
     btn_bordereau: '🖨️ Bordereau',
+    btn_view_order: '👁️ Voir', items_count: '{n} article(s)', label_items_box: 'Articles commandés', photo_zoom_hint: 'Touchez une photo pour l’agrandir', photo_close: 'Fermer',
     onb_title: 'Vos premiers pas', onb_progress: '{done} étape(s) sur {total} terminée(s)', onb_hide: 'Masquer', onb_go: 'Y aller',
     onb_logo: 'Ajouter le logo de votre boutique', onb_product: 'Ajouter votre premier produit',
     onb_delivery: 'Vérifier vos frais de livraison et enregistrer', onb_share: 'Partager le lien de votre boutique',
@@ -1346,6 +1347,7 @@ const I18N = {
     col_status: 'Status',
     col_date: 'Date',
     btn_bordereau: '🖨️ Waybill',
+    btn_view_order: '👁️ View', items_count: '{n} item(s)', label_items_box: 'Ordered items', photo_zoom_hint: 'Tap a photo to enlarge it', photo_close: 'Close',
     onb_title: 'Your first steps', onb_progress: '{done} of {total} steps done', onb_hide: 'Hide', onb_go: 'Go',
     onb_logo: 'Add your shop logo', onb_product: 'Add your first product',
     onb_delivery: 'Check your delivery fees and save', onb_share: 'Share your shop link',
@@ -2499,9 +2501,9 @@ function renderOrdersTable(rows, bt, compact) {
   return `<table><thead><tr>${compact?'':'<th><input type="checkbox" id="ordersSelectAll" onchange="toggleAllOrderChecks(this)"></th>'}<th>${t('col_ref')}</th><th>${t('col_client')}</th><th>${t('col_total')}</th><th>${t('col_status')}</th>${compact?'':'<th>'+t('col_date')+'</th><th></th><th></th>'}</tr></thead><tbody>
     ${rows.map(o => `<tr>
       ${compact?'':'<td><input type="checkbox" class="order-check" value="'+o.id+'"></td>'}
-      <td>${escapeHtml(o.ref)}${orderTypeBadge(o)}</td><td>${escapeHtml(o.customer_name)}<br><span class="muted">${escapeHtml(o.customer_phone)}</span></td>
+      <td><div style="display:flex;align-items:center;gap:10px;cursor:pointer" onclick="openOrderDetail('${o.id}')">${itemThumbHtml(o.first_thumb_url, 44)}<div><strong>${escapeHtml(o.ref)}</strong>${orderTypeBadge(o)}<br><span class="muted" style="font-size:12px">${tf('items_count', {n: Number(o.item_count||0)})}</span></div></div></td><td>${escapeHtml(o.customer_name)}<br><span class="muted">${escapeHtml(o.customer_phone)}</span></td>
       <td>${fmtMoney(o.total, bt.currency)}</td><td>${pill(o.status, orderStatusLabel(o, o.status))}</td>
-      ${compact?'':'<td>'+fmtDate(o.created_at)+'</td><td>'+orderStatusSelect(o)+'</td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="whatsappCustomer(\''+o.id+'\')">'+t('btn_whatsapp_customer')+'</button> <button class="btn btn-ghost btn-sm" onclick="printOrderBordereau(\''+o.id+'\')">'+t('btn_bordereau')+'</button>'+(Number(o.has_digital)===1 && o.status==='delivered' ? ' <button class="btn btn-ghost btn-sm" onclick="resendDigitalDelivery(\''+o.id+'\',\''+escapeHtml(o.ref)+'\')">'+t('btn_resend_digital')+'</button>' : '')+'</td>'}
+      ${compact?'':'<td>'+fmtDate(o.created_at)+'</td><td>'+orderStatusSelect(o)+'</td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="openOrderDetail(\''+o.id+'\')">'+t('btn_view_order')+'</button> <button class="btn btn-ghost btn-sm" onclick="whatsappCustomer(\''+o.id+'\')">'+t('btn_whatsapp_customer')+'</button> <button class="btn btn-ghost btn-sm" onclick="printOrderBordereau(\''+o.id+'\')">'+t('btn_bordereau')+'</button>'+(Number(o.has_digital)===1 && o.status==='delivered' ? ' <button class="btn btn-ghost btn-sm" onclick="resendDigitalDelivery(\''+o.id+'\',\''+escapeHtml(o.ref)+'\')">'+t('btn_resend_digital')+'</button>' : '')+'</td>'}
     </tr>`).join('')}
   </tbody></table>`;
 }
@@ -2709,6 +2711,75 @@ function openBordereauWindow(orders, title) {
     <script>window.onload = () => window.print();<\/script>
     </body></html>`);
   win.document.close();
+}
+// Petite photo d'un article (image grise si la photo n'existe plus).
+function itemThumbHtml(url, size) {
+  const box = 'width:'+size+'px;height:'+size+'px;border-radius:8px;flex-shrink:0;';
+  const ph = '<span style="'+box+'background:#e5e7eb;display:inline-flex;align-items:center;justify-content:center;font-size:'+Math.round(size/2.4)+'px">📦</span>';
+  if (!url) return ph;
+  return '<img src="'+escapeHtml(url)+'" alt="" loading="lazy" style="'+box+'object-fit:cover;background:#f3f4f6;border:1px solid var(--border)" data-ph="'+escapeHtml(ph)+'" onerror="this.outerHTML=this.dataset.ph">';
+}
+// Nom sans la variante (gardee a part pour etre bien visible) ; si la variante
+// n'existe plus, le nom enregistre a la commande la contient deja.
+function orderItemLabel(it) {
+  const name = String(it.product_name || '');
+  const v = String(it.variant_name || '');
+  if (v && name.endsWith(' - ' + v)) return {name: name.slice(0, -(v.length + 3)), variant: v};
+  return {name, variant: v};
+}
+function showItemPhoto(url) {
+  const layer = document.createElement('div');
+  layer.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:3000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;cursor:pointer';
+  layer.innerHTML = '<img src="'+escapeHtml(url)+'" alt="" style="max-width:100%;max-height:80vh;border-radius:12px;background:#fff"><div style="color:#fff;margin-top:14px;font-weight:600">✕ '+t('photo_close')+'</div>';
+  layer.onclick = () => layer.remove();
+  document.body.appendChild(layer);
+}
+function openOrderDetail(orderId) {
+  api('/orders?action=get&boutique_id='+CURRENT.id+'&id='+orderId).then(({data}) => {
+    if (!data.success) { showToast(data.message, 'error'); return; }
+    const o = data.data;
+    const cur = CURRENT.currency;
+    const items = (o.items||[]).map(it => {
+      const l = orderItemLabel(it);
+      const photo = it.thumb_url
+        ? '<span style="cursor:zoom-in" onclick="showItemPhoto(\''+escapeHtml(it.thumb_url)+'\')">'+itemThumbHtml(it.thumb_url, 72)+'</span>'
+        : itemThumbHtml('', 72);
+      return `<div style="display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--border)">
+        ${photo}
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:600">${escapeHtml(l.name)}</div>
+          ${l.variant ? '<span style="display:inline-block;margin:4px 0;padding:2px 10px;border-radius:999px;background:#fff7ed;color:#9a3412;border:1px solid #fdba74;font-size:13px;font-weight:600">'+escapeHtml(l.variant)+'</span>' : ''}
+          <div class="muted" style="font-size:13px">× ${Number(it.qty)} · ${fmtMoney(it.unit_price, cur)}</div>
+        </div>
+        <div style="font-weight:600;white-space:nowrap">${fmtMoney(it.unit_price*it.qty, cur)}</div>
+      </div>`;
+    }).join('');
+    const discount = Number(o.discount_amount||0);
+    openModal(`
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px">
+        <h3 style="margin:0">${escapeHtml(o.ref)}</h3>${pill(o.status, orderStatusLabel(o, o.status))}
+      </div>
+      <div class="muted" style="font-size:13px;margin-bottom:12px">${fmtDate(o.created_at)}</div>
+      <div style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:12px">
+        <div class="muted" style="font-size:12px">${t('label_client_box')}</div>
+        <div><strong>${escapeHtml(o.customer_name)}</strong></div>
+        <div>${escapeHtml(o.customer_phone)}</div>
+        <div class="muted">${escapeHtml(o.customer_address||'')}</div>
+      </div>
+      <div class="muted" style="font-size:12px;margin-bottom:2px">${t('label_items_box')} · ${t('photo_zoom_hint')}</div>
+      ${items}
+      <div style="border-top:1px solid var(--border);padding-top:10px;font-size:14px">
+        <div style="display:flex;justify-content:space-between"><span>${t('row_subtotal')}</span><span>${fmtMoney(o.subtotal, cur)}</span></div>
+        <div style="display:flex;justify-content:space-between"><span>${t('row_delivery_fee')}</span><span>${fmtMoney(o.delivery_fee_charged, cur)}</span></div>
+        ${discount > 0 ? '<div style="display:flex;justify-content:space-between"><span>'+t('row_discount_prefix')+'</span><span>-'+fmtMoney(discount, cur)+'</span></div>' : ''}
+        <div style="display:flex;justify-content:space-between;font-weight:700;font-size:16px;margin-top:6px"><span>${t('row_total_due')}</span><span>${fmtMoney(o.total, cur)}</span></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">
+        <button class="btn btn-primary btn-sm" onclick="whatsappCustomer('${o.id}')">${t('btn_whatsapp_customer')}</button>
+        <button class="btn btn-ghost btn-sm" onclick="printOrderBordereau('${o.id}')">${t('btn_bordereau')}</button>
+      </div>
+    `);
+  });
 }
 function printOrderBordereau(orderId) {
   api('/orders?action=get&boutique_id='+CURRENT.id+'&id='+orderId).then(({data}) => {
