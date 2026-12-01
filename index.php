@@ -2432,11 +2432,11 @@ function boutiques_list($pl) {
     // lue. La page Parametres charge la boutique complete via boutiques_get().
     // owner_plan_expired : le tableau de bord affiche alors un message clair au lieu d'ecrans vides.
     $raw = q("SELECT to_jsonb(b) - 'logo_url' AS data, (b.logo_url IS NOT NULL AND b.logo_url<>'') AS has_logo, 'owner' AS my_role, b.created_at,
-                     (u.plan_valid_until IS NOT NULL AND u.plan_valid_until < NOW()) AS owner_plan_expired
+                     (u.plan_valid_until IS NOT NULL AND u.plan_valid_until < NOW()) AS owner_plan_expired, u.plan_valid_until AS owner_plan_valid_until
                FROM boutiques b JOIN users u ON u.id=b.owner_user_id WHERE b.owner_user_id=? AND b.status<>'deletion_pending'
                UNION ALL
                SELECT to_jsonb(b) - 'logo_url', (b.logo_url IS NOT NULL AND b.logo_url<>''), bm.role, b.created_at,
-                     (u.plan_valid_until IS NOT NULL AND u.plan_valid_until < NOW())
+                     (u.plan_valid_until IS NOT NULL AND u.plan_valid_until < NOW()), u.plan_valid_until
                FROM boutiques b JOIN boutique_members bm ON bm.boutique_id=b.id JOIN users u ON u.id=b.owner_user_id
                WHERE bm.user_id=? AND bm.status='active' AND b.status<>'deletion_pending'
                ORDER BY created_at ASC", [$pl['sub'], $pl['sub']])->fetchAll();
@@ -2446,6 +2446,8 @@ function boutiques_list($pl) {
         $r['has_logo'] = (bool)$row['has_logo'];
         $r['my_role'] = $row['my_role'];
         $r['owner_plan_expired'] = (bool)$row['owner_plan_expired'];
+        // Bandeau « expire dans X jours » : seul le proprietaire le voit (voir planBannerHtml()).
+        $r['owner_plan_valid_until'] = $row['my_role'] === 'owner' ? $row['owner_plan_valid_until'] : null;
         $r['stats'] = boutique_quick_stats($r['id']);
         $rows[] = $r;
     }

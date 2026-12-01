@@ -211,7 +211,9 @@ const reviews = async s => (await call('/shop?action=reviews&slug=' + s.shop.slu
   await admin('plan_reminders_save', { enabled: true, days: [5, 1, 0], daily_max: 150 });
   const goneShops = (await call('/boutiques?action=list', null, gone.jwt)).data || [];
   check('le tableau de bord sait que l\'abonnement a expire', goneShops.length === 1 && goneShops[0].owner_plan_expired === true, goneShops);
-  check('un compte a jour n\'est pas marque expire', ((await call('/boutiques?action=list', null, soon.jwt)).data || [])[0]?.owner_plan_expired === false);
+  const soonShop = ((await call('/boutiques?action=list', null, soon.jwt)).data || [])[0] || {};
+  check('un compte a jour n\'est pas marque expire', soonShop.owner_plan_expired === false);
+  check('le proprietaire recoit sa date d\'expiration pour le bandeau', Math.round((new Date(soonShop.owner_plan_valid_until) - Date.now()) / 86400000) >= 0, soonShop.owner_plan_valid_until);
   check('la boutique expiree repond par un message clair', (await call('/orders?action=list&boutique_id=' + gone.shop.id, null, gone.jwt)).status === 402);
   check('la page Abonnement reste ouverte', (await call('/billing?action=plans', null, gone.jwt)).success);
 

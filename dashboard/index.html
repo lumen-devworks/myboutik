@@ -257,6 +257,7 @@
       </div>
     </div>
     <div id="announcementBar"></div>
+    <div id="planBanner"></div>
     <div id="content"></div>
   </div>
 </div>
@@ -1141,6 +1142,12 @@ const I18N = {
     plan_expired_owner_desc: 'Vos boutiques sont en pause : vos clients ne les voient plus. Vos produits, vos commandes et vos clients sont gardés. Renouvelez votre abonnement pour tout retrouver aussitôt.',
     plan_expired_member_desc: 'L\'abonnement du propriétaire de cette boutique a expiré. Prévenez-le : la boutique reviendra dès qu\'il renouvellera son abonnement.',
     btn_renew_plan: 'Renouveler mon abonnement', btn_renew: 'Renouveler',
+    banner_expires_in: 'Votre abonnement expire dans {n} jours', banner_expires_tomorrow: 'Votre abonnement expire demain', banner_expires_today: 'Votre abonnement expire aujourd’hui',
+    banner_pause_note: 'Sans renouvellement, vos boutiques seront mises en pause.', btn_renew_now: 'Renouveler maintenant',
+    pay_steps_title: 'Comment payer en 3 étapes',
+    pay_step_1: 'Choisissez votre formule ci-dessous et touchez « Choisir » (ou « Renouveler »).',
+    pay_step_2: 'Envoyez le montant par Orange Money, Wave ou Djamo au {phone}.',
+    pay_step_3: 'Touchez « J’ai payé, prévenir MYBOUTIK ». Votre compte est activé sous 24 h au plus.',
     expiring_soon_prefix: '⏳ Votre abonnement expire dans ',
     expiring_soon_suffix: ' jour(s) — pensez à renouveler pour ne pas perdre l\'accès à vos boutiques.',
     pending_request_prefix: 'Demande en cours pour le plan ',
@@ -1887,6 +1894,12 @@ const I18N = {
     plan_expired_owner_desc: 'Your shops are paused: customers can no longer see them. Your products, orders and customers are kept. Renew your subscription to get everything back right away.',
     plan_expired_member_desc: 'The subscription of this shop\'s owner has expired. Let them know: the shop will come back as soon as they renew.',
     btn_renew_plan: 'Renew my subscription', btn_renew: 'Renew',
+    banner_expires_in: 'Your subscription expires in {n} days', banner_expires_tomorrow: 'Your subscription expires tomorrow', banner_expires_today: 'Your subscription expires today',
+    banner_pause_note: 'Without renewal, your shops will be paused.', btn_renew_now: 'Renew now',
+    pay_steps_title: 'How to pay in 3 steps',
+    pay_step_1: 'Choose your plan below and tap "Choose" (or "Renew").',
+    pay_step_2: 'Send the amount via Orange Money, Wave or Djamo to {phone}.',
+    pay_step_3: 'Tap "I have paid, notify MYBOUTIK". Your account is activated within 24 hours at most.',
     expiring_soon_prefix: '⏳ Your subscription expires in ',
     expiring_soon_suffix: ' day(s) — remember to renew so you don\'t lose access to your shops.',
     pending_request_prefix: 'Request pending for the ',
@@ -2210,6 +2223,21 @@ function switchBoutique(slug) { if (slug) { window.location.hash = '#/'+slug+'/h
 
 // Pages du compte, toujours ouvertes : le proprietaire peut se reabonner meme expire.
 const ACCOUNT_SECTIONS = ['profile', 'billing', 'affiliate'];
+// Bandeau en haut de toutes les pages, 5 jours avant l'expiration : orange, puis
+// rouge la veille et le jour meme. Proprietaire seulement (owner_plan_valid_until).
+function planBannerHtml(bt) {
+  if (!bt || !bt.owner_plan_valid_until || bt.owner_plan_expired) return '';
+  const day = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+  const left = Math.round((day(bt.owner_plan_valid_until) - day(Date.now())) / 86400000);
+  if (left < 0 || left > 5) return '';
+  const urgent = left <= 1;
+  const title = left === 0 ? t('banner_expires_today') : left === 1 ? t('banner_expires_tomorrow') : tf('banner_expires_in', {n: left});
+  const c = urgent ? {bg: '#fef2f2', border: '#fca5a5', ink: '#991b1b', btn: '#b91c1c'} : {bg: '#fffbeb', border: '#fcd34d', ink: '#92400e', btn: '#b45309'};
+  return `<div style="background:${c.bg};border:1.5px solid ${c.border};color:${c.ink};border-radius:12px;padding:12px 14px;margin-bottom:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+    <div style="flex:1;min-width:200px"><div style="font-weight:700">${urgent ? '⚠️' : '⏳'} ${title}</div>${urgent ? '<div style="font-size:13px;margin-top:2px">'+t('banner_pause_note')+'</div>' : ''}</div>
+    <button class="btn btn-sm" style="background:${c.btn};color:#fff;border:none" onclick="window.location.hash='#/'+encodeURIComponent(CURRENT.slug)+'/billing'">${t('btn_renew_now')}</button>
+  </div>`;
+}
 function renderPlanExpired(bt) {
   const owner = (bt._member_role || bt.my_role) === 'owner';
   document.getElementById('content').innerHTML = `<div class="card" style="text-align:center;padding:34px 22px;border:2px solid #fecaca;background:#fef2f2">
@@ -2228,6 +2256,7 @@ function route() {
       const own = BOUTIQUES.find(b => (b._member_role || b.my_role) === 'owner') || BOUTIQUES[0];
       if (own) { window.location.hash = '#/' + own.slug + '/billing'; return; }
       CURRENT = null;
+      document.getElementById('planBanner').innerHTML = '';
       renderBilling();
       return;
     }
@@ -2235,11 +2264,13 @@ function route() {
       CURRENT = BOUTIQUES.find(b => b.slug === parts[0]);
       document.getElementById('boutiqueSwitch').value = CURRENT.slug;
       const section = parts.slice(1).join('/') || 'home';
+      document.getElementById('planBanner').innerHTML = section === 'billing' ? '' : planBannerHtml(CURRENT);
       renderSidebar(CURRENT, section);
       if (CURRENT.owner_plan_expired && !ACCOUNT_SECTIONS.includes(section)) { document.getElementById('topTitle').textContent = CURRENT.name; renderPlanExpired(CURRENT); }
       else renderSection(CURRENT, section);
     } else {
       CURRENT = null;
+      document.getElementById('planBanner').innerHTML = '';
       document.getElementById('sideNav').innerHTML = '';
       document.getElementById('topTitle').textContent = t('my_boutiques_title');
       if (BOUTIQUES_LOAD_ERROR) {
@@ -4792,6 +4823,10 @@ function renderBillingContent() {
       <h2 class="page-title">${t('billing_title')}</h2>
       <div class="page-sub">${t('current_plan_prefix')}<strong>${B.plans[B.current_plan]?.name || B.current_plan}</strong> ${B.plan_status==='active'?'<span class="pill pill-delivered">'+t('status_active')+'</span>':'<span class="pill pill-pending">'+t('status_pending')+'</span>'}
         ${daysLeft !== null ? (daysLeft >= 0 ? t('access_valid_until_prefix')+fmtDate(B.plan_valid_until)+' ('+daysLeft+t('days_remaining_suffix') : ' — <strong style="color:#b91c1c">'+t('access_expired_prefix')+fmtDate(B.plan_valid_until)+'</strong>') : ''}
+      </div>
+      <div class="card" style="margin-bottom:16px">
+        <h3 style="margin:0 0 10px">${t('pay_steps_title')}</h3>
+        ${[t('pay_step_1'), tf('pay_step_2', {phone: B.payment_phone}), t('pay_step_3')].map((txt, i) => '<div style="display:flex;gap:10px;align-items:flex-start;margin-top:8px"><span style="flex:none;width:26px;height:26px;border-radius:50%;background:#ffedd5;color:#9a3412;font-weight:700;display:flex;align-items:center;justify-content:center">'+(i+1)+'</span><span style="padding-top:2px">'+escapeHtml(txt)+'</span></div>').join('')}
       </div>
       <div style="margin-bottom:18px"><div class="muted" style="font-size:12px;margin-bottom:6px">${t('accepted_payment_methods_label')}</div>${paymentMethodBadgesHtml()}
         <div style="display:flex;align-items:center;gap:8px;margin-top:10px">
