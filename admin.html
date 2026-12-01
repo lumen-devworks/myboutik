@@ -2094,7 +2094,7 @@ function renderPlanReminders() {
     <h3>${t('rem_title')}</h3>
     ${R.enabled ? '' : '<p style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:10px;margin-bottom:10px">'+t('rem_disabled_note')+'</p>'}
     <p style="margin-bottom:8px">${t('rem_intro')}</p>
-    <div style="display:grid;gap:6px;margin-bottom:14px">${R.choices.map(d => '<label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" class="rem-day" value="'+d+'" '+(R.days.includes(d)?'checked':'')+'> '+t('rem_'+d)+'</label>').join('')}</div>
+    <div style="display:grid;gap:6px;margin-bottom:14px">${R.choices.map(d => '<label style="display:flex;align-items:center;justify-content:flex-start;gap:8px;cursor:pointer;text-align:left;margin:0;font-weight:400"><input type="checkbox" class="rem-day" style="width:18px;height:18px;margin:0;flex:none" value="'+d+'" '+(R.days.includes(d)?'checked':'')+'> '+t('rem_'+d)+'</label>').join('')}</div>
     <label for="remMax" style="display:block;font-size:13px;margin-bottom:4px">${t('rem_max_label')}</label>
     <select id="remMax" style="max-width:160px;margin-bottom:14px">${R.max_choices.map(n => '<option value="'+n+'" '+(n===R.daily_max?'selected':'')+'>'+n+'</option>').join('')}</select>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
