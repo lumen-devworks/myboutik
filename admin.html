@@ -407,6 +407,7 @@
       <h4 id="h4AccountDeletions" style="margin:20px 0 8px">Comptes en cours de suppression</h4>
       <div class="table-wrap" id="accountDeletionsBody"></div>
     </div>
+    <div class="card" data-panel="clients" id="planRemindersCard"></div>
     <div class="card" data-panel="subs">
       <h3 id="h3History">Historique des paiements (300 derniers)</h3>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
@@ -521,6 +522,20 @@ const I18N = {
     no_low_reviews: 'Aucun avis à 2 étoiles ou moins pour le moment.',
     h4_account_deletions: 'Comptes en cours de suppression',
     no_account_deletions: 'Aucun compte en cours de suppression.',
+    rem_title: 'Rappels d\'abonnement',
+    rem_intro: 'Un e-mail est envoyé automatiquement aux vendeurs, avec le lien pour renouveler. Choisissez quand :',
+    rem_7: '7 jours avant', rem_5: '5 jours avant', rem_3: '3 jours avant', rem_1: '1 jour avant', rem_0: 'Le jour de l\'expiration', 'rem_-3': '3 jours après l\'expiration (pour les retardataires)',
+    rem_max_label: 'Nombre maximum de rappels par jour', rem_save: 'Enregistrer',
+    rem_disable: 'Désactiver tous les rappels', rem_enable: 'Réactiver les rappels',
+    rem_disabled_note: '⏸️ Les rappels automatiques sont désactivés.',
+    rem_sent_today: '{n} rappel(s) envoyé(s) aujourd\'hui',
+    rem_list_title: 'Abonnements qui expirent bientôt ou viennent d\'expirer',
+    rem_list_empty: 'Aucun abonnement n\'expire dans les 7 prochains jours.',
+    rem_in_days: 'dans {n} j', rem_today: 'aujourd\'hui', rem_ago: 'il y a {n} j',
+    rem_no_whatsapp: 'Pas de numéro WhatsApp',
+    rem_wa_soon: 'Bonjour {name}, ici l\'équipe MYBOUTIK. Votre abonnement {plan} expire le {date}. Pour le renouveler : {link}',
+    rem_wa_expired: 'Bonjour {name}, ici l\'équipe MYBOUTIK. Votre abonnement {plan} a expiré le {date} : vos boutiques sont en pause, mais tout est gardé. Pour le renouveler : {link}',
+    col_expiry: 'Expiration',
     btn_extend_short: '⏳ Prolonger', btn_extend: 'Prolonger', extend_title: "Prolonger l'abonnement de {email}",
     extend_current_end: 'Fin actuelle : {date}', extend_no_end: 'Aucune date de fin enregistrée',
     extend_plan_label: 'Formule', extend_days_label: 'Durée ajoutée',
@@ -748,6 +763,20 @@ const I18N = {
     no_low_reviews: 'No reviews at 2 stars or below at the moment.',
     h4_account_deletions: 'Accounts being deleted',
     no_account_deletions: 'No accounts being deleted.',
+    rem_title: 'Subscription reminders',
+    rem_intro: 'An e-mail is sent automatically to sellers, with the link to renew. Choose when:',
+    rem_7: '7 days before', rem_5: '5 days before', rem_3: '3 days before', rem_1: '1 day before', rem_0: 'On the expiry day', 'rem_-3': '3 days after expiry (for latecomers)',
+    rem_max_label: 'Maximum reminders per day', rem_save: 'Save',
+    rem_disable: 'Turn off all reminders', rem_enable: 'Turn reminders back on',
+    rem_disabled_note: '⏸️ Automatic reminders are turned off.',
+    rem_sent_today: '{n} reminder(s) sent today',
+    rem_list_title: 'Subscriptions expiring soon or just expired',
+    rem_list_empty: 'No subscription expires in the next 7 days.',
+    rem_in_days: 'in {n} d', rem_today: 'today', rem_ago: '{n} d ago',
+    rem_no_whatsapp: 'No WhatsApp number',
+    rem_wa_soon: 'Hello {name}, this is the MYBOUTIK team. Your {plan} subscription expires on {date}. To renew it: {link}',
+    rem_wa_expired: 'Hello {name}, this is the MYBOUTIK team. Your {plan} subscription expired on {date}: your shops are paused, but everything is kept. To renew it: {link}',
+    col_expiry: 'Expiry',
     btn_extend_short: '⏳ Extend', btn_extend: 'Extend', extend_title: 'Extend the subscription of {email}',
     extend_current_end: 'Current end: {date}', extend_no_end: 'No end date recorded',
     extend_plan_label: 'Plan', extend_days_label: 'Added duration',
@@ -1137,7 +1166,7 @@ function refreshPeriodViews() {
   updatePeriodBar();
   loadPeriodData();
   renderBoutiquesFiltered();
-  renderDisputes(DISPUTES_ROWS); renderLowReviews(LOW_REVIEWS_ROWS); renderSuspiciousReviews(SUSPICIOUS_REVIEWS); renderAccountDeletions(); renderBoutiqueDeletions(); renderActionsLog(ACTIONS_LOG_ROWS);
+  renderDisputes(DISPUTES_ROWS); renderLowReviews(LOW_REVIEWS_ROWS); renderSuspiciousReviews(SUSPICIOUS_REVIEWS); renderAccountDeletions(); renderBoutiqueDeletions(); if (PLAN_REMINDERS) renderPlanReminders(); renderActionsLog(ACTIONS_LOG_ROWS);
   renderHistoryFiltered(); renderClients(); renderFeedback(FEEDBACK_ROWS);
 }
 function loadPeriodData() {
@@ -1744,6 +1773,7 @@ function loadAll() {
     });
     loadAccountDeletions();
     loadBoutiqueDeletions();
+    loadPlanReminders();
     call('suspicious_reviews_list').then(d => {
       if (!d.success) { document.getElementById('suspiciousReviewsBody').innerHTML = '<p style="color:#b91c1c">'+escapeAttr(d.message||'')+'</p>'; return; }
       SUSPICIOUS_REVIEWS = d.data || {same_phone: [], burst: []}; renderSuspiciousReviews(SUSPICIOUS_REVIEWS);
@@ -2039,6 +2069,56 @@ function openExtendModal(id) {
       renderClients();
     });
   };
+}
+// Rappels d'abonnement (voir plan_reminders_send() cote serveur) et relance WhatsApp en un clic.
+var PLAN_REMINDERS = null; // var : lu par le changement de langue, qui peut tourner avant cette ligne
+function loadPlanReminders() {
+  call('plan_reminders_get').then(d => {
+    const card = document.getElementById('planRemindersCard');
+    if (!d.success) { card.innerHTML = '<h3>'+t('rem_title')+'</h3><p style="color:#b91c1c">'+escapeAttr(d.message||'')+'</p>'; return; }
+    PLAN_REMINDERS = d.data; renderPlanReminders();
+  });
+}
+function planReminderWhatsapp(a) {
+  const digits = whatsappDigits(a.whatsapp_number);
+  if (!digits) return '<span style="color:var(--gray);font-size:12.5px">'+t('rem_no_whatsapp')+'</span>';
+  const name = String(a.full_name || '').trim().split(/\s+/)[0] || String(a.email).split('@')[0];
+  const plan = (a.plan || '').charAt(0).toUpperCase() + (a.plan || '').slice(1);
+  const text = tf(a.days_left < 0 ? 'rem_wa_expired' : 'rem_wa_soon', {name, plan, date: fmtDate(a.plan_valid_until), link: PLAN_REMINDERS.pay_link});
+  return '<a class="wa-link" href="https://wa.me/'+digits+'?text='+encodeURIComponent(text)+'" target="_blank" rel="noopener">💬 WhatsApp</a>';
+}
+function renderPlanReminders() {
+  const R = PLAN_REMINDERS;
+  const when = a => a.days_left > 0 ? tf('rem_in_days', {n: a.days_left}) : a.days_left === 0 ? t('rem_today') : tf('rem_ago', {n: -a.days_left});
+  document.getElementById('planRemindersCard').innerHTML = `
+    <h3>${t('rem_title')}</h3>
+    ${R.enabled ? '' : '<p style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:10px;margin-bottom:10px">'+t('rem_disabled_note')+'</p>'}
+    <p style="margin-bottom:8px">${t('rem_intro')}</p>
+    <div style="display:grid;gap:6px;margin-bottom:14px">${R.choices.map(d => '<label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" class="rem-day" value="'+d+'" '+(R.days.includes(d)?'checked':'')+'> '+t('rem_'+d)+'</label>').join('')}</div>
+    <label for="remMax" style="display:block;font-size:13px;margin-bottom:4px">${t('rem_max_label')}</label>
+    <select id="remMax" style="max-width:160px;margin-bottom:14px">${R.max_choices.map(n => '<option value="'+n+'" '+(n===R.daily_max?'selected':'')+'>'+n+'</option>').join('')}</select>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
+      <button onclick="savePlanReminders(true)">${R.enabled ? t('rem_save') : t('rem_enable')}</button>
+      ${R.enabled ? '<button class="ghost" onclick="savePlanReminders(false)">'+t('rem_disable')+'</button>' : ''}
+      <span style="color:var(--gray);font-size:13px">${tf('rem_sent_today', {n: R.sent_today})}</span>
+    </div>
+    <h4 style="margin:20px 0 8px">${t('rem_list_title')}</h4>
+    <div class="table-wrap">${R.accounts.length ? `<table><thead><tr><th>${t('col_email')}</th><th>Plan</th><th>${t('col_expiry')}</th><th></th></tr></thead><tbody>
+      ${R.accounts.map(a => `<tr>
+        <td>${escapeAttr(a.full_name || '')}<br><span style="color:var(--gray);font-size:12.5px">${escapeAttr(a.email)}</span></td>
+        <td>${escapeAttr(a.plan || '')}</td>
+        <td style="white-space:nowrap;${a.days_left < 0 ? 'color:#b91c1c;font-weight:700' : ''}">${fmtDate(a.plan_valid_until)}<br><span style="font-size:12.5px">${when(a)}</span></td>
+        <td>${planReminderWhatsapp(a)}</td>
+      </tr>`).join('')}
+      </tbody></table>` : '<p style="color:var(--gray)">'+t('rem_list_empty')+'</p>'}</div>
+  `;
+}
+function savePlanReminders(enabled) {
+  const days = [...document.querySelectorAll('.rem-day:checked')].map(c => Number(c.value));
+  call('plan_reminders_save', {enabled, days, daily_max: Number(document.getElementById('remMax').value)}).then(d => {
+    showToast(d.message || t('toast_error'), d.success ? 'success' : 'error');
+    if (d.success) loadPlanReminders();
+  });
 }
 function loadAccountDeletions() {
   call('account_deletion_list').then(d => {

@@ -289,6 +289,8 @@ function api(path, opts) {
     .catch(() => ({status:0, data:{success:false, message:t('server_unreachable')}}))
     .then(res => {
       if (res.status === 401) { forceLogoutExpired(); }
+      // Expire pendant l'utilisation : le message remplace la page une fois celle-ci affichee.
+      if (res.status === 402 && CURRENT) { CURRENT.owner_plan_expired = true; setTimeout(() => renderPlanExpired(CURRENT), 0); }
       return res;
     });
 }
@@ -1135,6 +1137,10 @@ const I18N = {
     days_remaining_suffix: ' jour(s) restant(s))',
     access_expired_prefix: ' — accès expiré le ',
     blocked_access_warning: '⚠️ Votre accès aux boutiques est bloqué tant que vous ne renouvelez pas votre abonnement ci-dessous.',
+    plan_expired_title: 'Votre abonnement a expiré',
+    plan_expired_owner_desc: 'Vos boutiques sont en pause : vos clients ne les voient plus. Vos produits, vos commandes et vos clients sont gardés. Renouvelez votre abonnement pour tout retrouver aussitôt.',
+    plan_expired_member_desc: 'L\'abonnement du propriétaire de cette boutique a expiré. Prévenez-le : la boutique reviendra dès qu\'il renouvellera son abonnement.',
+    btn_renew_plan: 'Renouveler mon abonnement', btn_renew: 'Renouveler',
     expiring_soon_prefix: '⏳ Votre abonnement expire dans ',
     expiring_soon_suffix: ' jour(s) — pensez à renouveler pour ne pas perdre l\'accès à vos boutiques.',
     pending_request_prefix: 'Demande en cours pour le plan ',
@@ -1877,6 +1883,10 @@ const I18N = {
     days_remaining_suffix: ' day(s) remaining)',
     access_expired_prefix: ' — access expired on ',
     blocked_access_warning: '⚠️ Your access to your shops is blocked until you renew your subscription below.',
+    plan_expired_title: 'Your subscription has expired',
+    plan_expired_owner_desc: 'Your shops are paused: customers can no longer see them. Your products, orders and customers are kept. Renew your subscription to get everything back right away.',
+    plan_expired_member_desc: 'The subscription of this shop\'s owner has expired. Let them know: the shop will come back as soon as they renew.',
+    btn_renew_plan: 'Renew my subscription', btn_renew: 'Renew',
     expiring_soon_prefix: '⏳ Your subscription expires in ',
     expiring_soon_suffix: ' day(s) — remember to renew so you don\'t lose access to your shops.',
     pending_request_prefix: 'Request pending for the ',
@@ -2198,15 +2208,36 @@ function loadBoutiques() {
 }
 function switchBoutique(slug) { if (slug) { window.location.hash = '#/'+slug+'/home'; closeSidebar(); } }
 
+// Pages du compte, toujours ouvertes : le proprietaire peut se reabonner meme expire.
+const ACCOUNT_SECTIONS = ['profile', 'billing', 'affiliate'];
+function renderPlanExpired(bt) {
+  const owner = (bt._member_role || bt.my_role) === 'owner';
+  document.getElementById('content').innerHTML = `<div class="card" style="text-align:center;padding:34px 22px;border:2px solid #fecaca;background:#fef2f2">
+    <div style="font-size:40px;margin-bottom:8px">⏳</div>
+    <h2 style="margin:0 0 10px">${t('plan_expired_title')}</h2>
+    <p class="muted" style="max-width:460px;margin:0 auto 18px">${t(owner ? 'plan_expired_owner_desc' : 'plan_expired_member_desc')}</p>
+    ${owner ? '<button class="btn btn-primary" onclick="window.location.hash=\'#/'+encodeURIComponent(bt.slug)+'/billing\'">'+t('btn_renew_plan')+'</button>' : ''}
+  </div>`;
+}
 function route() {
   const hash = window.location.hash.replace(/^#\/?/, '');
   const parts = hash.split('/').filter(Boolean);
   loadBoutiques().then(() => {
+    // Lien direct « #/billing » (e-mail de rappel) : page Abonnement de la premiere boutique.
+    if (parts[0] === 'billing') {
+      const own = BOUTIQUES.find(b => (b._member_role || b.my_role) === 'owner') || BOUTIQUES[0];
+      if (own) { window.location.hash = '#/' + own.slug + '/billing'; return; }
+      CURRENT = null;
+      renderBilling();
+      return;
+    }
     if (parts[0] !== undefined && parts[0] !== 'boutiques' && BOUTIQUES.some(b => b.slug === parts[0])) {
       CURRENT = BOUTIQUES.find(b => b.slug === parts[0]);
       document.getElementById('boutiqueSwitch').value = CURRENT.slug;
-      renderSidebar(CURRENT, parts.slice(1).join('/') || 'home');
-      renderSection(CURRENT, parts.slice(1).join('/') || 'home');
+      const section = parts.slice(1).join('/') || 'home';
+      renderSidebar(CURRENT, section);
+      if (CURRENT.owner_plan_expired && !ACCOUNT_SECTIONS.includes(section)) { document.getElementById('topTitle').textContent = CURRENT.name; renderPlanExpired(CURRENT); }
+      else renderSection(CURRENT, section);
     } else {
       CURRENT = null;
       document.getElementById('sideNav').innerHTML = '';
@@ -4792,7 +4823,7 @@ function renderBillingContent() {
             <div style="font-size:22px;font-weight:800;margin:8px 0">${fmtMoney(displayPrice)}<span class="muted" style="font-size:13px;font-weight:400">${useAnnual ? t('per_year_13_months') : t('per_month')}</span></div>
             ${useAnnual ? '<div style="color:#16a34a;font-size:12px;font-weight:700;margin:-8px 0 8px">'+t('annual_free_month_note')+'</div>' : ''}
             <div class="muted" style="margin-bottom:14px">${p.boutique_limit}${t('boutique_limit_suffix')}</div>
-            ${key===B.current_plan ? '<button class="btn btn-ghost btn-block" disabled>'+t('btn_current_plan')+'</button>' : '<button class="btn btn-primary btn-block" onclick="subscribeToPlan(\''+key+'\',\''+p.name+'\','+displayPrice+','+(isFreeTrial?'true':'false')+','+(useAnnual?'true':'false')+')">'+t('btn_choose')+'</button>'}
+            ${key===B.current_plan && (daysLeft === null || daysLeft > 5) ? '<button class="btn btn-ghost btn-block" disabled>'+t('btn_current_plan')+'</button>' : key===B.current_plan ? '<button class="btn btn-primary btn-block" onclick="subscribeToPlan(\''+key+'\',\''+p.name+'\','+displayPrice+',false,'+(useAnnual?'true':'false')+')">'+t('btn_renew')+'</button>' : '<button class="btn btn-primary btn-block" onclick="subscribeToPlan(\''+key+'\',\''+p.name+'\','+displayPrice+','+(isFreeTrial?'true':'false')+','+(useAnnual?'true':'false')+')">'+t('btn_choose')+'</button>'}
           </div>`;
         }).join('')}
       </div>

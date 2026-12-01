@@ -645,6 +645,23 @@ const DELETED_PRODUCT_THUMBS_DDL = "CREATE TABLE IF NOT EXISTS deleted_product_t
     deleted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 )";
 const DELETED_THUMB_KEEP_DAYS = 7;
+// Rappels d'abonnement par e-mail (reglables dans l'administration). Jours par
+// rapport a l'expiration : 0 = le jour meme, -3 = trois jours apres.
+const PLAN_REMINDER_OFFSETS = [7, 5, 3, 1, 0, -3];
+const PLAN_REMINDER_MAX_CHOICES = [50, 100, 150, 200];
+const PLAN_REMINDER_DEFAULTS = ['enabled' => true, 'days' => [5, 1, 0], 'daily_max' => 150];
+const PLATFORM_SETTINGS_DDL = "CREATE TABLE IF NOT EXISTS platform_settings (
+    key VARCHAR(60) PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)";
+const PLAN_REMINDERS_DDL = "CREATE TABLE IF NOT EXISTS plan_reminders (
+    user_id VARCHAR(36) NOT NULL,
+    valid_until DATE NOT NULL,
+    days_before INT NOT NULL,
+    sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, valid_until, days_before)
+)";
 const ORDER_EVENTS_DDL = "CREATE TABLE IF NOT EXISTS order_events (
     id SERIAL PRIMARY KEY,
     order_id VARCHAR(36) NOT NULL,
@@ -1143,7 +1160,7 @@ try {
         case 'image':     route_image($action); break;
         case 'integrations': route_integrations($action); break;
         case 'cron':      route_cron($action); break;
-        case 'health':    ok(['status'=>'up','time'=>date('c')]); break;
+        case 'health':    plan_reminders_tick(); ok(['status'=>'up','time'=>date('c')]); break;
         case 'sitemap':   route_sitemap(); break;
         default: fail('Module inconnu', 404);
     }
@@ -2413,11 +2430,14 @@ function boutiques_list($pl) {
     // ete ajoute comme membre d'equipe actif (voir require_boutique_owned).
     // Le logo (photo en base64) reste chez Neon : seule l'indication has_logo est
     // lue. La page Parametres charge la boutique complete via boutiques_get().
-    $raw = q("SELECT to_jsonb(b) - 'logo_url' AS data, (b.logo_url IS NOT NULL AND b.logo_url<>'') AS has_logo, 'owner' AS my_role, b.created_at
-               FROM boutiques b WHERE b.owner_user_id=? AND b.status<>'deletion_pending'
+    // owner_plan_expired : le tableau de bord affiche alors un message clair au lieu d'ecrans vides.
+    $raw = q("SELECT to_jsonb(b) - 'logo_url' AS data, (b.logo_url IS NOT NULL AND b.logo_url<>'') AS has_logo, 'owner' AS my_role, b.created_at,
+                     (u.plan_valid_until IS NOT NULL AND u.plan_valid_until < NOW()) AS owner_plan_expired
+               FROM boutiques b JOIN users u ON u.id=b.owner_user_id WHERE b.owner_user_id=? AND b.status<>'deletion_pending'
                UNION ALL
-               SELECT to_jsonb(b) - 'logo_url', (b.logo_url IS NOT NULL AND b.logo_url<>''), bm.role, b.created_at
-               FROM boutiques b JOIN boutique_members bm ON bm.boutique_id=b.id
+               SELECT to_jsonb(b) - 'logo_url', (b.logo_url IS NOT NULL AND b.logo_url<>''), bm.role, b.created_at,
+                     (u.plan_valid_until IS NOT NULL AND u.plan_valid_until < NOW())
+               FROM boutiques b JOIN boutique_members bm ON bm.boutique_id=b.id JOIN users u ON u.id=b.owner_user_id
                WHERE bm.user_id=? AND bm.status='active' AND b.status<>'deletion_pending'
                ORDER BY created_at ASC", [$pl['sub'], $pl['sub']])->fetchAll();
     $rows = [];
@@ -2425,6 +2445,7 @@ function boutiques_list($pl) {
         $r = json_decode($row['data'], true);
         $r['has_logo'] = (bool)$row['has_logo'];
         $r['my_role'] = $row['my_role'];
+        $r['owner_plan_expired'] = (bool)$row['owner_plan_expired'];
         $r['stats'] = boutique_quick_stats($r['id']);
         $rows[] = $r;
     }
@@ -5746,6 +5767,8 @@ function route_admin($action) {
         case 'account_delete_cancel':   admin_account_delete_cancel(); break;
         case 'account_delete_now':      admin_account_delete_now(); break;
         case 'account_extend':          admin_account_extend(); break;
+        case 'plan_reminders_get':      admin_plan_reminders_get(); break;
+        case 'plan_reminders_save':     admin_plan_reminders_save(); break;
         case 'boutique_deletion_list':  admin_boutique_deletion_list(); break;
         case 'boutique_delete_start':   admin_boutique_delete_start(); break;
         case 'boutique_delete_cancel':  admin_boutique_delete_cancel(); break;
@@ -6853,6 +6876,129 @@ function subscription_request_amount($req) {
 }
 // Duree accordee a l'approbation, selon le billing_cycle - 390 jours
 // (13x30) pour l'annuel ("1 mois offert"), 30 jours sinon.
+// ============================================================
+// RAPPELS D'ABONNEMENT — e-mail automatique avant (et apres) l'expiration.
+// Envoyes petit a petit par plan_reminders_tick() a chaque passage de la
+// surveillance /health (toutes les 5 minutes), jamais plus de daily_max par jour
+// pour garder de la place aux e-mails importants (limite Brevo : 300 par jour).
+// ============================================================
+function plan_reminder_settings() {
+    try {
+        $raw = q("SELECT value FROM platform_settings WHERE key='plan_reminders'")->fetchColumn();
+    } catch (PDOException $e) {
+        $raw = false;
+    }
+    $s = $raw ? json_decode($raw, true) : null;
+    if (!is_array($s)) return PLAN_REMINDER_DEFAULTS;
+    $days = array_values(array_intersect(PLAN_REMINDER_OFFSETS, array_map('intval', (array)($s['days'] ?? []))));
+    $max = (int)($s['daily_max'] ?? 0);
+    return ['enabled' => !empty($s['enabled']), 'days' => $days, 'daily_max' => in_array($max, PLAN_REMINDER_MAX_CHOICES, true) ? $max : 150];
+}
+function plan_reminders_sent_today() {
+    try {
+        return (int)q("SELECT COUNT(*) FROM plan_reminders WHERE sent_at >= CURRENT_DATE")->fetchColumn();
+    } catch (PDOException $e) {
+        return 0;
+    }
+}
+// Comptes dont l'abonnement expire dans 7 jours au plus, ou a expire depuis 7 jours au plus.
+function plan_expiring_accounts() {
+    return q("SELECT id, email, full_name, plan, plan_valid_until, whatsapp_number, (plan_valid_until::date - CURRENT_DATE) AS days_left
+              FROM users WHERE status='active' AND email <> ? AND plan_valid_until IS NOT NULL
+                AND plan_valid_until::date BETWEEN CURRENT_DATE - 7 AND CURRENT_DATE + 7
+              ORDER BY plan_valid_until ASC LIMIT 300", [DEMO_SEED_EMAIL])->fetchAll();
+}
+function plan_reminder_email($u) {
+    $first = trim(explode(' ', trim((string)$u['full_name']))[0] ?? '');
+    $plan = PLANS[$u['plan']]['name'] ?? 'MYBOUTIK';
+    $date = date('d/m/Y', strtotime($u['plan_valid_until']));
+    $left = (int)$u['days_left'];
+    if ($left > 1) $subject = 'Votre abonnement MYBOUTIK expire dans '.$left.' jours';
+    elseif ($left === 1) $subject = 'Votre abonnement MYBOUTIK expire demain';
+    elseif ($left === 0) $subject = 'Votre abonnement MYBOUTIK expire aujourd\'hui';
+    else $subject = 'Votre abonnement MYBOUTIK a expiré';
+    $state = $left >= 0
+        ? "Votre abonnement $plan expire le $date. Pensez à le renouveler pour que vos clients puissent toujours commander dans vos boutiques."
+        : "Votre abonnement $plan a expiré le $date. Vos boutiques sont en pause : vos clients ne les voient plus, mais vos produits, vos commandes et vos clients sont gardés.";
+    $body = "Bonjour".($first !== '' ? ' '.$first : '').",\n\n".$state
+        ."\n\nPour renouveler votre abonnement, ouvrez ce lien :\n".FRONTEND_BASE_URL."/?go=billing"
+        ."\n\nDès que votre paiement est reçu, votre compte est actif et vos boutiques reviennent aussitôt."
+        ."\n\nBesoin d'aide ? Écrivez-nous à contact@myboutik.online\n\nL'équipe MYBOUTIK";
+    return [$subject, $body];
+}
+// Envoie les rappels dus (au plus $batch), les plus urgents d'abord. Un rappel
+// n'est envoye qu'une fois par etape et par date d'expiration (table plan_reminders).
+function plan_reminders_send($batch) {
+    $s = plan_reminder_settings();
+    if (!$s['enabled'] || !$s['days']) return ['sent' => 0, 'waiting' => 0, 'more' => false];
+    q(PLAN_REMINDERS_DDL);
+    $roomToday = max(0, $s['daily_max'] - plan_reminders_sent_today());
+    $room = min($batch, $roomToday);
+    $sent = 0; $waiting = 0;
+    $min = min($s['days']); $max = max($s['days']);
+    foreach (plan_expiring_accounts() as $u) {
+        $left = (int)$u['days_left'];
+        // Retard rattrape jusqu'a 2 jours apres la derniere etape cochee.
+        if ($left > $max || $left < $min - 2) continue;
+        $due = null;
+        foreach ($s['days'] as $d) if ($d >= $left && ($due === null || $d < $due)) $due = $d;
+        if ($due === null) continue;
+        $validUntil = substr((string)$u['plan_valid_until'], 0, 10);
+        $done = q("SELECT 1 FROM plan_reminders WHERE user_id=? AND valid_until=? AND days_before=?", [$u['id'], $validUntil, $due])->fetchColumn();
+        if ($done) continue;
+        if ($sent >= $room) { $waiting++; continue; }
+        $claimed = q("INSERT INTO plan_reminders (user_id,valid_until,days_before) VALUES (?,?,?) ON CONFLICT DO NOTHING RETURNING user_id",
+                     [$u['id'], $validUntil, $due])->fetchColumn();
+        if (!$claimed) continue;
+        [$subject, $body] = plan_reminder_email($u);
+        send_email($u['email'], $subject, $body);
+        $sent++;
+    }
+    // more : il en reste a envoyer aujourd'hui (le plafond du jour n'est pas atteint).
+    return ['sent' => $sent, 'waiting' => $waiting, 'more' => $waiting > 0 && $roomToday > $sent];
+}
+// Appele par /health entre 8 h et 20 h (heure d'Abidjan) : 10 rappels a la fois, au plus
+// toutes les 4 minutes, puis plus rien jusqu'au lendemain. La base Neon n'est donc
+// reveillee que quelques minutes par jour (elle se met en veille sinon).
+// Une erreur ne doit jamais faire echouer /health.
+function plan_reminders_tick() {
+    $hour = (int)gmdate('G');
+    if ($hour < 8 || $hour >= 20) return;
+    $stamp = sys_get_temp_dir().'/myboutik_plan_reminders';
+    $state = is_file($stamp) ? (string)@file_get_contents($stamp) : '';
+    if ($state === 'done '.gmdate('Y-m-d')) return;
+    if ($state !== '' && time() - (int)@filemtime($stamp) < 240) return;
+    @file_put_contents($stamp, 'run');
+    try {
+        $r = plan_reminders_send(10);
+        if (!$r['more']) @file_put_contents($stamp, 'done '.gmdate('Y-m-d'));
+    } catch (Throwable $e) {
+        error_log('[MYBOUTIK] rappels abonnement: '.$e->getMessage());
+    }
+}
+function admin_plan_reminders_get() {
+    $accounts = array_map(fn($u) => [
+        'id' => $u['id'], 'email' => $u['email'], 'full_name' => $u['full_name'], 'plan' => $u['plan'],
+        'plan_valid_until' => $u['plan_valid_until'], 'days_left' => (int)$u['days_left'], 'whatsapp_number' => $u['whatsapp_number'],
+    ], plan_expiring_accounts());
+    ok(plan_reminder_settings() + [
+        'choices' => PLAN_REMINDER_OFFSETS, 'max_choices' => PLAN_REMINDER_MAX_CHOICES,
+        'sent_today' => plan_reminders_sent_today(), 'accounts' => $accounts, 'pay_link' => FRONTEND_BASE_URL.'/?go=billing',
+    ]);
+}
+function admin_plan_reminders_save() {
+    $b = body();
+    $days = array_map('intval', (array)($b['days'] ?? []));
+    foreach ($days as $d) if (!in_array($d, PLAN_REMINDER_OFFSETS, true)) fail('Etape de rappel invalide');
+    $max = (int)($b['daily_max'] ?? 0);
+    if (!in_array($max, PLAN_REMINDER_MAX_CHOICES, true)) fail('Nombre maximum invalide');
+    $value = ['enabled' => !empty($b['enabled']), 'days' => array_values(array_intersect(PLAN_REMINDER_OFFSETS, $days)), 'daily_max' => $max];
+    q(PLATFORM_SETTINGS_DDL);
+    q("INSERT INTO platform_settings (key,value,updated_at) VALUES ('plan_reminders',?,NOW())
+       ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=NOW()", [json_encode($value)]);
+    ok(plan_reminder_settings(), $value['enabled'] ? 'Rappels enregistres' : 'Rappels desactives');
+}
+
 // Prolongation decidee par l'administration, sans demande du vendeur : offerte
 // (0 FCFA, raison obligatoire) ou payee hors application (comptee dans les revenus,
 // commission du parrain comprise). La duree s'ajoute aux jours restants.
@@ -7149,6 +7295,7 @@ function route_cron($action) {
         case 'stock_alerts':        cron_stock_alerts(); break;
         case 'sheet_sync':          cron_sheet_sync(); break;
         case 'account_purge':       ok(['purged' => purge_due_accounts()]); break;
+        case 'plan_reminders':      ok(plan_reminders_send(200)); break;
         default: fail('Action inconnue', 404);
     }
 }

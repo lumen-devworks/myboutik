@@ -188,6 +188,33 @@ const reviews = async s => (await call('/shop?action=reviews&slug=' + s.shop.slu
   const extHistory = ((await admin('subscription_history')).data || []).filter(r => r.user_id === ext.userId).map(r => r.billing_cycle);
   check('historique : offert et paye avec son montant', extHistory.includes('gift') && extHistory.includes('paid:36000'), extHistory);
 
+  console.log("Rappels d'abonnement et abonnement expire");
+  // La date d'expiration ne se change qu'en base : psql est fourni par l'environnement de test.
+  const sql = query => require('child_process').execSync('psql -h ' + (process.env.DB_HOST || '127.0.0.1') + ' -U ' + (process.env.DB_USER || 'postgres') + ' -d ' + (process.env.DB_NAME || 'myboutik_test') + ' -tAc "' + query + '"', { env: Object.assign({}, process.env, { PGPASSWORD: process.env.DB_PASS || '' }) }).toString().trim();
+  const cron = action => call('/cron?action=' + action + '&key=' + encodeURIComponent(process.env.CRON_KEY || process.env.JWT_SECRET || ''));
+  const remDefaults = await admin('plan_reminders_get');
+  check('reglage des rappels par defaut', remDefaults.success && remDefaults.data.enabled === true && JSON.stringify(remDefaults.data.days) === '[5,1,0]' && remDefaults.data.daily_max === 150, remDefaults);
+  check('etape de rappel inconnue refusee', !(await admin('plan_reminders_save', { enabled: true, days: [2], daily_max: 150 })).success);
+  check('maximum hors liste refuse', !(await admin('plan_reminders_save', { enabled: true, days: [5, 1, 0], daily_max: 120 })).success);
+  check('reglage enregistre', (await admin('plan_reminders_save', { enabled: true, days: [5, 1, 0], daily_max: 150 })).success);
+  const soon = await newSeller('expiredemain'), gone = await newSeller('expirehier');
+  sql("UPDATE users SET plan_valid_until = CURRENT_DATE + 1 + INTERVAL '12 hours' WHERE email='" + soon.email + "'");
+  sql("UPDATE users SET plan_valid_until = CURRENT_DATE - 1 + INTERVAL '12 hours' WHERE email='" + gone.email + "'");
+  const firstRun = await cron('plan_reminders');
+  check('les rappels dus partent', firstRun.success && firstRun.data.sent === 2, firstRun);
+  check('jamais deux fois le meme rappel', (await cron('plan_reminders')).data.sent === 0);
+  const remList = ((await admin('plan_reminders_get')).data || {}).accounts || [];
+  check('l\'administration voit les comptes concernes', remList.some(a => a.email === soon.email && a.days_left === 1) && remList.some(a => a.email === gone.email && a.days_left === -1), remList.map(a => [a.email, a.days_left]));
+  check('rappels desactivables', (await admin('plan_reminders_save', { enabled: false, days: [5, 1, 0], daily_max: 150 })).success);
+  sql("DELETE FROM plan_reminders");
+  check('plus aucun rappel une fois desactives', (await cron('plan_reminders')).data.sent === 0);
+  await admin('plan_reminders_save', { enabled: true, days: [5, 1, 0], daily_max: 150 });
+  const goneShops = (await call('/boutiques?action=list', null, gone.jwt)).data || [];
+  check('le tableau de bord sait que l\'abonnement a expire', goneShops.length === 1 && goneShops[0].owner_plan_expired === true, goneShops);
+  check('un compte a jour n\'est pas marque expire', ((await call('/boutiques?action=list', null, soon.jwt)).data || [])[0]?.owner_plan_expired === false);
+  check('la boutique expiree repond par un message clair', (await call('/orders?action=list&boutique_id=' + gone.shop.id, null, gone.jwt)).status === 402);
+  check('la page Abonnement reste ouverte', (await call('/billing?action=plans', null, gone.jwt)).success);
+
   console.log("Suppression d'une seule boutique");
   const shopOwner = await newSeller('boutiqueseule');
   const shopId = shopOwner.shop.id, shopSlug = shopOwner.shop.slug;

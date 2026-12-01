@@ -277,6 +277,7 @@ const I18N = {
     resend_fallback: 'Si un compte existe avec cet email, un nouveau lien vient d\'etre envoye.',
     team_invite_message: 'Vous avez ete invite(e) a rejoindre une boutique. Connectez-vous (ou creez un compte avec la meme adresse email) pour la rejoindre automatiquement.',
     session_expired_message: 'Votre session a expire. Reconnectez-vous pour continuer.',
+    login_to_renew_message: 'Connectez-vous pour renouveler votre abonnement.',
     install_btn: 'Installer l\'appli', installed_toast: 'MYBOUTIK est maintenant installé sur votre appareil !',
   },
   en: {
@@ -317,6 +318,7 @@ const I18N = {
     resend_fallback: 'If an account exists with this email, a new link has just been sent.',
     team_invite_message: 'You have been invited to join a shop. Log in (or create an account with the same email address) to join it automatically.',
     session_expired_message: 'Your session has expired. Please log in again to continue.',
+    login_to_renew_message: 'Log in to renew your subscription.',
     install_btn: 'Install app', installed_toast: 'MYBOUTIK is now installed on your device!',
   },
 };
@@ -450,7 +452,7 @@ function doLogin() {
     if (!data.success) return setMsg('loginMsg', data.message, 'error');
     localStorage.setItem('myboutik_token', data.data.token);
     localStorage.setItem('myboutik_user', JSON.stringify(data.data.user));
-    acceptTeamInviteIfPresent(data.data.token).then(() => { window.location.href = 'dashboard/index.html'; });
+    acceptTeamInviteIfPresent(data.data.token).then(() => { window.location.href = 'dashboard/index.html' + AFTER_LOGIN_HASH; });
   });
 }
 
@@ -536,14 +538,20 @@ function checkReferralCode() {
 }
 checkReferralCode();
 
+// Lien des e-mails de rappel (?go=billing) : page Abonnement apres la connexion.
+const AFTER_LOGIN_HASH = new URLSearchParams(window.location.search).get('go') === 'billing' ? '#/billing' : '';
 // Deja connecte ? on evite de re-proposer la page marketing (mais on traite
 // d'abord une invitation d'equipe presente dans l'URL, le cas echeant).
 if (localStorage.getItem('myboutik_token') && !new URLSearchParams(window.location.search).get('verify') && !new URLSearchParams(window.location.search).get('reset_token')) {
-  acceptTeamInviteIfPresent(localStorage.getItem('myboutik_token')).then(() => { window.location.href = 'dashboard/index.html'; });
+  acceptTeamInviteIfPresent(localStorage.getItem('myboutik_token')).then(() => { window.location.href = 'dashboard/index.html' + AFTER_LOGIN_HASH; });
 }
 if (new URLSearchParams(window.location.search).get('team_invite') && !localStorage.getItem('myboutik_token')) {
   openAuth('login');
   setMsg('loginMsg', t('team_invite_message'), 'success');
+}
+if (AFTER_LOGIN_HASH && !localStorage.getItem('myboutik_token')) {
+  openAuth('login');
+  setMsg('loginMsg', t('login_to_renew_message'), 'success');
 }
 // Renvoye ici par le tableau de bord quand une requete recoit un 401
 // (session expiree/invalide) - explique pourquoi on atterrit sur cette
