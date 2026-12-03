@@ -920,6 +920,8 @@ const I18N = {
     btn_other_ellipsis: 'Autre…',
     stock_adjust_title: 'Ajuster le stock', stock_current: 'Stock actuel', stock_add: '➕ Ajouter', stock_remove: '➖ Retirer',
     stock_qty_label: 'Quantité', stock_new: 'Nouveau stock', stock_qty_required: 'Indiquez une quantité supérieure à 0.',
+    stock_add_hint: '➕ Vous ajoutez des pièces au stock (marchandise reçue…).', stock_remove_hint: '➖ Vous retirez des pièces du stock (vendues ailleurs, abîmées, perdues…).',
+    stock_add_n: 'Ajouter {n} pièce(s)', stock_remove_n: 'Retirer {n} pièce(s)',
     btn_select_all: 'Tout sélectionner', btn_deselect_all: 'Tout désélectionner', related_selected: '{n} sur {total} sélectionné(s)',
     no_products: 'Aucun produit.',
     prompt_adjust_stock: 'Ajuster le stock de combien (ex: -5 ou 10) ?',
@@ -1678,6 +1680,8 @@ const I18N = {
     btn_other_ellipsis: 'Other…',
     stock_adjust_title: 'Adjust stock', stock_current: 'Current stock', stock_add: '➕ Add', stock_remove: '➖ Remove',
     stock_qty_label: 'Quantity', stock_new: 'New stock', stock_qty_required: 'Enter a quantity greater than 0.',
+    stock_add_hint: '➕ You are adding items to the stock (goods received…).', stock_remove_hint: '➖ You are removing items from the stock (sold elsewhere, damaged, lost…).',
+    stock_add_n: 'Add {n} item(s)', stock_remove_n: 'Remove {n} item(s)',
     btn_select_all: 'Select all', btn_deselect_all: 'Deselect all', related_selected: '{n} of {total} selected',
     no_products: 'No products.',
     prompt_adjust_stock: 'Adjust stock by how much (e.g.: -5 or 10)?',
@@ -4060,9 +4064,8 @@ function renderStock(bt) {
           const low = p.track_inventory && Number(p.stock_qty) <= Number(p.low_stock_threshold ?? 5);
           STOCK_ROWS[p.id] = p;
           return `<tr><td>${productNameCell(p, escapeHtml(p.name))}</td><td>${p.stock_qty}${low?' <span class="pill pill-pending">'+t('limited_word')+'</span>':''}</td>
-          <td><button class="btn btn-ghost btn-sm" onclick="adjustStock('${p.id}',-1)">-1</button>
-              <button class="btn btn-ghost btn-sm" onclick="adjustStock('${p.id}',1)">+1</button>
-              <button class="btn btn-ghost btn-sm" onclick="adjustStockCustom('${p.id}')">${t('btn_other_ellipsis')}</button>
+          <td style="white-space:nowrap"><button class="btn btn-sm" style="background:#dcfce7;color:#166534;border:1px solid #86efac" onclick="adjustStockCustom('${p.id}',1)">${t('stock_add')}</button>
+              <button class="btn btn-sm" style="background:#fee2e2;color:#991b1b;border:1px solid #fca5a5" onclick="adjustStockCustom('${p.id}',-1)">${t('stock_remove')}</button>
               ${low?'<button class="btn btn-primary btn-sm" onclick="goReorder(\''+p.id+'\')">'+t('btn_order')+'</button>':''}</td></tr>`;
         }).join('')}
         </tbody></table>` : '<div class="empty">'+t('no_products')+'</div>'}</div>
@@ -4088,46 +4091,41 @@ function productNameCell(p, nameHtml) {
   const photo = p.thumb_url ? '<span style="cursor:zoom-in" onclick="showItemPhoto(\''+escapeHtml(p.thumb_url)+'\')">'+itemThumbHtml(p.thumb_url, 44)+'</span>' : itemThumbHtml('', 44);
   return '<div style="display:flex;align-items:center;gap:10px">'+photo+'<div>'+nameHtml+'</div></div>';
 }
-// Fenetre centree (remplace la fenetre du navigateur) : ajouter ou retirer une quantite.
+// Fenetre centree, ouverte deja dans le bon sens par le bouton de la ligne
+// (sign = 1 : Ajouter en vert, -1 : Retirer en rouge). Le calcul s'affiche en direct.
 let STOCK_ROWS = {};
-function adjustStockCustom(id) {
+function adjustStockCustom(id, sign) {
   const p = STOCK_ROWS[id] || {name: '', stock_qty: 0};
-  const current = Number(p.stock_qty) || 0;
-  customStockModal(p, current).then(delta => { if (delta) adjustStock(id, delta); });
+  customStockModal(p, Number(p.stock_qty) || 0, sign < 0 ? -1 : 1).then(delta => { if (delta) adjustStock(id, delta); });
 }
-function customStockModal(p, current) {
+function customStockModal(p, current, sign) {
   return new Promise(resolve => {
+    const add = sign > 0;
+    const c = add ? {ink: '#166534', bg: '#dcfce7', border: '#86efac', btn: '#16a34a'} : {ink: '#991b1b', bg: '#fee2e2', border: '#fca5a5', btn: '#dc2626'};
     document.getElementById('confirmModalBody').innerHTML = `
-      <h3 style="margin:0 0 12px">${t('stock_adjust_title')}</h3>
-      <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">${p.thumb_url ? itemThumbHtml(p.thumb_url, 56) : itemThumbHtml('', 56)}
+      <h3 style="margin:0 0 12px;color:${c.ink}">${add ? t('stock_add') : t('stock_remove')}</h3>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">${itemThumbHtml(p.thumb_url || '', 56)}
         <div><div style="font-weight:700">${escapeHtml(p.name)}</div><div class="muted" style="font-size:13px">${t('stock_current')} : <strong>${current}</strong></div></div></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
-        <button type="button" class="btn btn-primary" id="stockModeAdd">${t('stock_add')}</button>
-        <button type="button" class="btn btn-ghost" id="stockModeRemove">${t('stock_remove')}</button>
-      </div>
+      <div style="background:${c.bg};border:1px solid ${c.border};color:${c.ink};border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:14px">${t(add ? 'stock_add_hint' : 'stock_remove_hint')}</div>
       <label for="stockQtyInput" style="display:block;font-size:13px;margin-bottom:4px">${t('stock_qty_label')}</label>
-      <input id="stockQtyInput" type="number" inputmode="numeric" min="1" step="1" placeholder="10" style="font-size:18px;text-align:center">
-      <div id="stockPreview" style="text-align:center;margin:12px 0;font-size:15px"></div>
+      <input id="stockQtyInput" type="number" inputmode="numeric" min="1" step="1" value="1" style="font-size:20px;text-align:center">
+      <div id="stockPreview" style="text-align:center;margin:14px 0 6px;font-size:18px"></div>
       <div id="stockError" style="color:#b91c1c;font-size:13px;min-height:18px;text-align:center"></div>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" id="stockCancelBtn">${t('btn_cancel')}</button>
-        <button type="button" class="btn btn-primary" id="stockOkBtn">${t('confirm_ok_btn')}</button>
+        <button type="button" class="btn" style="background:${c.btn};color:#fff;border:none" id="stockOkBtn"></button>
       </div>`;
     const overlay = document.getElementById('confirmOverlay');
     overlay.classList.add('open');
-    let sign = 1;
     const input = document.getElementById('stockQtyInput');
     const qty = () => Math.floor(Math.abs(Number(input.value)) || 0);
     const refresh = () => {
-      document.getElementById('stockModeAdd').className = 'btn ' + (sign > 0 ? 'btn-primary' : 'btn-ghost');
-      document.getElementById('stockModeRemove').className = 'btn ' + (sign < 0 ? 'btn-danger' : 'btn-ghost');
-      const next = current + sign * qty();
-      document.getElementById('stockPreview').innerHTML = qty() ? t('stock_new') + ' : <strong style="font-size:20px;color:' + (next < 0 ? '#b91c1c' : 'inherit') + '">' + next + '</strong>' : '';
+      const n = qty(), next = current + sign * n;
+      document.getElementById('stockPreview').innerHTML = current + (add ? ' + ' : ' − ') + (n || '…') + ' = <strong style="font-size:24px;color:' + (next < 0 ? '#b91c1c' : c.ink) + '">' + (n ? next : '…') + '</strong>';
+      document.getElementById('stockOkBtn').textContent = n ? tf(add ? 'stock_add_n' : 'stock_remove_n', {n}) : t('confirm_ok_btn');
       document.getElementById('stockError').textContent = '';
     };
     const finish = r => { overlay.classList.remove('open'); resolve(r); };
-    document.getElementById('stockModeAdd').onclick = () => { sign = 1; refresh(); input.focus(); };
-    document.getElementById('stockModeRemove').onclick = () => { sign = -1; refresh(); input.focus(); };
     input.oninput = refresh;
     input.onkeydown = e => { if (e.key === 'Enter') document.getElementById('stockOkBtn').click(); };
     document.getElementById('stockCancelBtn').onclick = () => finish(0);
@@ -4136,7 +4134,8 @@ function customStockModal(p, current) {
       finish(sign * qty());
     };
     refresh();
-    setTimeout(() => input.focus(), 50);
+    // Le 1 est selectionne : taper un nombre le remplace directement.
+    setTimeout(() => { input.focus(); input.select(); }, 50);
   });
 }
 
