@@ -2613,11 +2613,15 @@ function products_list($pl) {
     $rows = q("SELECT p.id,p.boutique_id,p.name,p.description,p.price,p.compare_at_price,p.cost_price,p.stock_qty,p.status,
                p.sku,p.barcode,p.slug,p.track_inventory,p.allow_backorder,p.is_physical,p.is_digital,p.delivery_fee,p.shipping_fee,p.shipping_fee_other_country,p.low_stock_threshold,
                p.options_json,p.created_at,p.category_id, c.name AS category_name,
-               (p.image_url IS NOT NULL AND p.image_url<>'') AS has_image
+               (p.image_url IS NOT NULL AND p.image_url<>'') AS has_image,
+               CASE WHEN p.image_url IS NOT NULL AND p.image_url<>'' THEN md5(p.image_url) END AS image_hash
                FROM products p LEFT JOIN product_categories c ON c.id = p.category_id
                WHERE p.boutique_id=? ORDER BY p.created_at DESC", [$row['id']])->fetchAll();
     foreach ($rows as &$p) {
         $p['variants'] = q("SELECT * FROM product_variants WHERE product_id=? ORDER BY name", [$p['id']])->fetchAll();
+        // Petite photo (environ 30 Ko) ; l'empreinte change l'adresse quand la photo change.
+        $p['thumb_url'] = $p['image_hash'] ? order_item_thumb_url($p['id']).'&v='.$p['image_hash'] : '';
+        unset($p['image_hash']);
     }
     ok($rows);
 }

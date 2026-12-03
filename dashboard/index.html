@@ -915,6 +915,9 @@ const I18N = {
     col_adjust: 'Ajuster',
     limited_word: 'limité',
     btn_other_ellipsis: 'Autre…',
+    stock_adjust_title: 'Ajuster le stock', stock_current: 'Stock actuel', stock_add: '➕ Ajouter', stock_remove: '➖ Retirer',
+    stock_qty_label: 'Quantité', stock_new: 'Nouveau stock', stock_qty_required: 'Indiquez une quantité supérieure à 0.',
+    btn_select_all: 'Tout sélectionner', btn_deselect_all: 'Tout désélectionner', related_selected: '{n} sur {total} sélectionné(s)',
     no_products: 'Aucun produit.',
     prompt_adjust_stock: 'Ajuster le stock de combien (ex: -5 ou 10) ?',
     suppliers_title: 'Fournisseurs',
@@ -1667,6 +1670,9 @@ const I18N = {
     col_adjust: 'Adjust',
     limited_word: 'limited',
     btn_other_ellipsis: 'Other…',
+    stock_adjust_title: 'Adjust stock', stock_current: 'Current stock', stock_add: '➕ Add', stock_remove: '➖ Remove',
+    stock_qty_label: 'Quantity', stock_new: 'New stock', stock_qty_required: 'Enter a quantity greater than 0.',
+    btn_select_all: 'Select all', btn_deselect_all: 'Deselect all', related_selected: '{n} of {total} selected',
     no_products: 'No products.',
     prompt_adjust_stock: 'Adjust stock by how much (e.g.: -5 or 10)?',
     suppliers_title: 'Suppliers',
@@ -3543,7 +3549,7 @@ function renderProducts(bt, categoryFilter) {
           ${categories.map(c=>'<option value="'+c.id+'" '+(c.id===categoryFilter?'selected':'')+'>'+escapeHtml(c.name)+' ('+c.product_count+')</option>').join('')}
         </select></div>` : ''}
       <div class="card">${rows.length ? `<table><thead><tr><th>${t('col_product')}</th><th>${t('col_category')}</th><th>${t('col_price')}</th><th>${t('col_stock')}</th><th>${t('col_status')}</th><th></th></tr></thead><tbody>
-        ${rows.map(p=>`<tr><td>${escapeHtml(p.name)}${p.variants.length?' <span class="muted">('+p.variants.length+t('variants_suffix')+'</span>':''}</td>
+        ${rows.map(p=>`<tr><td>${productNameCell(p, `${escapeHtml(p.name)}${p.variants.length?' <span class="muted">('+p.variants.length+t('variants_suffix')+'</span>':''}`)}</td>
           <td>${escapeHtml(p.category_name||'—')}</td>
           <td>${fmtMoney(p.price, bt.currency)}${p.compare_at_price && Number(p.compare_at_price) > Number(p.price) ? ' <span class="muted" style="text-decoration:line-through">'+fmtMoney(p.compare_at_price, bt.currency)+'</span>' : ''}</td>
           <td>${stockBadge(p)}</td>
@@ -3695,14 +3701,20 @@ function renderProductFormModal(p, allProducts, categories) {
     </div>
     <div class="field">
       <label>${t('label_related_products')}</label>
-      ${pickableProducts.length ? `<div style="max-height:150px;overflow-y:auto;border:1px solid var(--border);border-radius:9px;padding:8px">
-        ${pickableProducts.map(rp => `<label style="display:flex;align-items:center;gap:8px;padding:3px 0">
-          <input type="checkbox" class="relatedProductCheck" style="width:auto;flex-shrink:0" value="${rp.id}" ${relatedIds.includes(rp.id)?'checked':''}> <span>${escapeHtml(rp.name)}</span>
+      ${pickableProducts.length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="setAllRelated(true)">☑️ ${t('btn_select_all')}</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="setAllRelated(false)">⬜ ${t('btn_deselect_all')}</button>
+        <span class="muted" style="font-size:12px" id="relatedCount"></span>
+      </div>
+      <div style="max-height:220px;overflow-y:auto;border:1px solid var(--border);border-radius:9px;padding:8px">
+        ${pickableProducts.map(rp => `<label style="display:flex;align-items:center;gap:8px;padding:4px 0">
+          <input type="checkbox" class="relatedProductCheck" style="width:auto;flex-shrink:0" onchange="updateRelatedCount()" value="${rp.id}" ${relatedIds.includes(rp.id)?'checked':''}> ${itemThumbHtml(rp.thumb_url || '', 32)} <span>${escapeHtml(rp.name)}${rp.category_name ? ' <span class="muted" style="font-size:12px">· '+escapeHtml(rp.category_name)+'</span>' : ''}</span>
         </label>`).join('')}
       </div>` : '<div class="muted">'+t('add_other_products_hint')+'</div>'}
     </div>
     <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">${t('btn_cancel')}</button><button class="btn btn-primary" onclick="submitProductForm('${p.id||''}')">${t('btn_save')}</button></div>`);
   window.__optionRows = [];
+  updateRelatedCount();
   try { const parsed = p.options_json ? JSON.parse(p.options_json) : []; if (Array.isArray(parsed)) window.__optionRows = parsed; } catch(e) {}
   if (!window.__optionRows.length) window.__optionRows = [{name:'', values:[]}];
   window.__productVariants = (p.variants || []).map(v => ({name:v.name, price:v.price, stock_qty:v.stock_qty}));
@@ -4027,7 +4039,8 @@ function renderStock(bt) {
       <div class="card">${rows.length ? `<table><thead><tr><th>${t('col_product')}</th><th>${t('col_current_stock')}</th><th>${t('col_adjust')}</th></tr></thead><tbody>
         ${rows.map(p=>{
           const low = p.track_inventory && Number(p.stock_qty) <= Number(p.low_stock_threshold ?? 5);
-          return `<tr><td>${escapeHtml(p.name)}</td><td>${p.stock_qty}${low?' <span class="pill pill-pending">'+t('limited_word')+'</span>':''}</td>
+          STOCK_ROWS[p.id] = p;
+          return `<tr><td>${productNameCell(p, escapeHtml(p.name))}</td><td>${p.stock_qty}${low?' <span class="pill pill-pending">'+t('limited_word')+'</span>':''}</td>
           <td><button class="btn btn-ghost btn-sm" onclick="adjustStock('${p.id}',-1)">-1</button>
               <button class="btn btn-ghost btn-sm" onclick="adjustStock('${p.id}',1)">+1</button>
               <button class="btn btn-ghost btn-sm" onclick="adjustStockCustom('${p.id}')">${t('btn_other_ellipsis')}</button>
@@ -4037,8 +4050,68 @@ function renderStock(bt) {
     `;
   });
 }
+function setAllRelated(on) { document.querySelectorAll('.relatedProductCheck').forEach(c => { c.checked = on; }); updateRelatedCount(); }
+function updateRelatedCount() {
+  const all = document.querySelectorAll('.relatedProductCheck'), el = document.getElementById('relatedCount');
+  if (el) el.textContent = tf('related_selected', {n: document.querySelectorAll('.relatedProductCheck:checked').length, total: all.length});
+}
 function adjustStock(id, delta) { post('/products?action=stock_adjust', {boutique_id:CURRENT.id, id, delta}).then(()=>route()); }
-function adjustStockCustom(id) { const v = prompt(t('prompt_adjust_stock')); if (v===null || isNaN(Number(v))) return; adjustStock(id, Number(v)); }
+// Photo + nom d'un produit dans une liste ; la photo s'agrandit au toucher.
+function productNameCell(p, nameHtml) {
+  const photo = p.thumb_url ? '<span style="cursor:zoom-in" onclick="showItemPhoto(\''+escapeHtml(p.thumb_url)+'\')">'+itemThumbHtml(p.thumb_url, 44)+'</span>' : itemThumbHtml('', 44);
+  return '<div style="display:flex;align-items:center;gap:10px">'+photo+'<div>'+nameHtml+'</div></div>';
+}
+// Fenetre centree (remplace la fenetre du navigateur) : ajouter ou retirer une quantite.
+let STOCK_ROWS = {};
+function adjustStockCustom(id) {
+  const p = STOCK_ROWS[id] || {name: '', stock_qty: 0};
+  const current = Number(p.stock_qty) || 0;
+  customStockModal(p, current).then(delta => { if (delta) adjustStock(id, delta); });
+}
+function customStockModal(p, current) {
+  return new Promise(resolve => {
+    document.getElementById('confirmModalBody').innerHTML = `
+      <h3 style="margin:0 0 12px">${t('stock_adjust_title')}</h3>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">${p.thumb_url ? itemThumbHtml(p.thumb_url, 56) : itemThumbHtml('', 56)}
+        <div><div style="font-weight:700">${escapeHtml(p.name)}</div><div class="muted" style="font-size:13px">${t('stock_current')} : <strong>${current}</strong></div></div></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
+        <button type="button" class="btn btn-primary" id="stockModeAdd">${t('stock_add')}</button>
+        <button type="button" class="btn btn-ghost" id="stockModeRemove">${t('stock_remove')}</button>
+      </div>
+      <label for="stockQtyInput" style="display:block;font-size:13px;margin-bottom:4px">${t('stock_qty_label')}</label>
+      <input id="stockQtyInput" type="number" inputmode="numeric" min="1" step="1" placeholder="10" style="font-size:18px;text-align:center">
+      <div id="stockPreview" style="text-align:center;margin:12px 0;font-size:15px"></div>
+      <div id="stockError" style="color:#b91c1c;font-size:13px;min-height:18px;text-align:center"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="stockCancelBtn">${t('btn_cancel')}</button>
+        <button type="button" class="btn btn-primary" id="stockOkBtn">${t('confirm_ok_btn')}</button>
+      </div>`;
+    const overlay = document.getElementById('confirmOverlay');
+    overlay.classList.add('open');
+    let sign = 1;
+    const input = document.getElementById('stockQtyInput');
+    const qty = () => Math.floor(Math.abs(Number(input.value)) || 0);
+    const refresh = () => {
+      document.getElementById('stockModeAdd').className = 'btn ' + (sign > 0 ? 'btn-primary' : 'btn-ghost');
+      document.getElementById('stockModeRemove').className = 'btn ' + (sign < 0 ? 'btn-danger' : 'btn-ghost');
+      const next = current + sign * qty();
+      document.getElementById('stockPreview').innerHTML = qty() ? t('stock_new') + ' : <strong style="font-size:20px;color:' + (next < 0 ? '#b91c1c' : 'inherit') + '">' + next + '</strong>' : '';
+      document.getElementById('stockError').textContent = '';
+    };
+    const finish = r => { overlay.classList.remove('open'); resolve(r); };
+    document.getElementById('stockModeAdd').onclick = () => { sign = 1; refresh(); input.focus(); };
+    document.getElementById('stockModeRemove').onclick = () => { sign = -1; refresh(); input.focus(); };
+    input.oninput = refresh;
+    input.onkeydown = e => { if (e.key === 'Enter') document.getElementById('stockOkBtn').click(); };
+    document.getElementById('stockCancelBtn').onclick = () => finish(0);
+    document.getElementById('stockOkBtn').onclick = () => {
+      if (!qty()) { document.getElementById('stockError').textContent = t('stock_qty_required'); return; }
+      finish(sign * qty());
+    };
+    refresh();
+    setTimeout(() => input.focus(), 50);
+  });
+}
 
 function renderSuppliers(bt) {
   document.getElementById('content').innerHTML = `<div class="empty">${t('loading')}</div>`;

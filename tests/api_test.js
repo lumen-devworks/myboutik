@@ -124,6 +124,10 @@ const reviews = async s => (await call('/shop?action=reviews&slug=' + s.shop.slu
   check('le logo passe par une adresse', shopInfo.data.logo_url.includes('boutique_logo') && (await imageReq(shopInfo.data.logo_url)).status === 200, shopInfo.data.logo_url);
   const ownView = await call('/products?action=get&boutique_id=' + seller.shop.id + '&id=' + withPhoto.data.id, null, seller.jwt);
   check('le vendeur garde ses photos dans le tableau de bord', ownView.success && ownView.data.image_url.startsWith('data:image'), ownView.message);
+  const ownList = (await call('/products?action=list&boutique_id=' + seller.shop.id, null, seller.jwt)).data || [];
+  const ownPhoto = ownList.find(p => p.id === withPhoto.data.id) || {}, ownNoPhoto = ownList.find(p => p.id === seller.productId) || {};
+  check('la liste Produits donne une petite photo', String(ownPhoto.thumb_url).includes('item_thumb') && ownNoPhoto.thumb_url === '' && !JSON.stringify(ownList).includes('data:image'), [ownPhoto.thumb_url, ownNoPhoto.thumb_url]);
+  check('la petite photo de la liste s\'affiche', (await imageReq(ownPhoto.thumb_url)).type === 'image/jpeg');
   await call('/products?action=update', { boutique_id: seller.shop.id, id: withPhoto.data.id, image_url: png(700) }, seller.jwt);
   const changed = JSON.parse(await (await fetch(API + '/shop?action=products&slug=' + seller.shop.slug)).text()).data.find(p => p.id === withPhoto.data.id);
   check('une nouvelle photo change d\'adresse', changed.thumb_url !== listed1.thumb_url, changed.thumb_url);
