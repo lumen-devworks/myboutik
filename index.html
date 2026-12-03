@@ -284,7 +284,7 @@ const I18N = {
     register_switch_prefix: 'Déjà un compte ? ', register_switch_link: 'Se connecter',
     pending_title: 'Entrez votre code', pending_sent_to: 'Envoyé à', pending_where: 'Regardez le titre de l\'e-mail ou vos Spams.',
     pending_resend_btn: 'Renvoyer le code', pending_wrong_email: 'Je me suis trompé d\'e-mail', paste_code_btn: '📋 Coller le code', verify_code_btn: 'Valider',
-    code_incomplete: 'Entrez les 6 chiffres du code.', paste_code_failed: 'Copiez le code depuis l\'e-mail, puis touchez la première case et choisissez « Coller ».',
+    code_incomplete: 'Entrez les 6 chiffres du code.', resend_latest_hint: 'Nouveau code envoyé : utilisez celui du dernier e-mail reçu.', paste_code_failed: 'Copiez le code depuis l\'e-mail, puis touchez la première case et choisissez « Coller ».',
     change_email_label: 'Bonne adresse e-mail', change_email_btn: 'Envoyer le code à cette adresse', change_email_need_password: 'Retapez votre mot de passe dans l\'écran de connexion, puis recommencez.',
     email_typo: 'Vouliez-vous dire {email} ?', email_typo_fix: 'Corriger',
     verify_title: 'Vérification de l\'email',
@@ -326,7 +326,7 @@ const I18N = {
     register_switch_prefix: 'Already have an account? ', register_switch_link: 'Log in',
     pending_title: 'Enter your code', pending_sent_to: 'Sent to', pending_where: 'Look at the e-mail subject or your Spam folder.',
     pending_resend_btn: 'Resend the code', pending_wrong_email: 'I typed the wrong e-mail', paste_code_btn: '📋 Paste the code', verify_code_btn: 'Confirm',
-    code_incomplete: 'Enter the 6 digits of the code.', paste_code_failed: 'Copy the code from the e-mail, then tap the first box and choose "Paste".',
+    code_incomplete: 'Enter the 6 digits of the code.', resend_latest_hint: 'New code sent: use the one from the latest e-mail you received.', paste_code_failed: 'Copy the code from the e-mail, then tap the first box and choose "Paste".',
     change_email_label: 'Correct e-mail address', change_email_btn: 'Send the code to this address', change_email_need_password: 'Type your password again on the login screen, then try again.',
     email_typo: 'Did you mean {email}?', email_typo_fix: 'Fix it',
     verify_title: 'Email verification',
@@ -599,8 +599,12 @@ function resendVerification() {
   const email = document.getElementById('pendingEmail').textContent;
   const page_url = window.location.origin + window.location.pathname;
   api('/auth?action=resend', {method:'POST', body:JSON.stringify({email,page_url})}).then(({data}) => {
-    setMsg('pendingMsg', data.message || t('resend_fallback'), data.success ? 'success' : 'error');
-    if (data.data && data.data.verify_code_dev_only) showCodeScreen(email, data.data.verify_code_dev_only, data.message);
+    // Chaque nouveau code annule le precedent : on le rappelle, et on vide les cases.
+    const msg = data.success ? t('resend_latest_hint') : (data.message || t('resend_fallback'));
+    setMsg('pendingMsg', msg, data.success ? 'success' : 'error');
+    if (data.data && data.data.verify_code_dev_only) showCodeScreen(email, data.data.verify_code_dev_only, msg);
+    codeInputs().forEach(b => { b.value = ''; });
+    document.getElementById('code0').focus();
   });
 }
 function toggleChangeEmail() {

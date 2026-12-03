@@ -649,7 +649,7 @@ const DELETED_THUMB_KEEP_DAYS = 7;
 // rapport a l'expiration : 0 = le jour meme, -3 = trois jours apres.
 const PLAN_REMINDER_OFFSETS = [7, 5, 3, 1, 0, -3];
 // Code de confirmation d'e-mail (voir send_verify_code()).
-const VERIFY_CODE_MINUTES = 30;
+const VERIFY_CODE_MINUTES = 15;
 const VERIFY_CODE_MAX_TRIES = 5;
 const PLAN_REMINDER_MAX_CHOICES = [50, 100, 150, 200];
 const PLAN_REMINDER_DEFAULTS = ['enabled' => true, 'days' => [5, 1, 0], 'daily_max' => 150];
