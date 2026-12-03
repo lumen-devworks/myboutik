@@ -536,6 +536,7 @@ const I18N = {
     rem_wa_soon: 'Bonjour {name}, ici l\'équipe MYBOUTIK. Votre abonnement {plan} expire le {date}. Pour le renouveler : {link}',
     rem_wa_expired: 'Bonjour {name}, ici l\'équipe MYBOUTIK. Votre abonnement {plan} a expiré le {date} : vos boutiques sont en pause, mais tout est gardé. Pour le renouveler : {link}',
     col_expiry: 'Expiration',
+    btn_verify_email: '✅ Confirmer l\x27e-mail', verify_email_title: 'Le vendeur ne trouve pas son code : confirmer son adresse pour qu\x27il puisse se connecter', confirm_verify_email: 'Confirmer l\x27adresse {email} ? Le vendeur pourra se connecter sans code.',
     btn_extend_short: '⏳ Prolonger', btn_extend: 'Prolonger', extend_title: "Prolonger l'abonnement de {email}",
     extend_current_end: 'Fin actuelle : {date}', extend_no_end: 'Aucune date de fin enregistrée',
     extend_plan_label: 'Formule', extend_days_label: 'Durée ajoutée',
@@ -777,6 +778,7 @@ const I18N = {
     rem_wa_soon: 'Hello {name}, this is the MYBOUTIK team. Your {plan} subscription expires on {date}. To renew it: {link}',
     rem_wa_expired: 'Hello {name}, this is the MYBOUTIK team. Your {plan} subscription expired on {date}: your shops are paused, but everything is kept. To renew it: {link}',
     col_expiry: 'Expiry',
+    btn_verify_email: '✅ Confirm e-mail', verify_email_title: 'The seller cannot find their code: confirm their address so they can log in', confirm_verify_email: 'Confirm the address {email}? The seller will be able to log in without a code.',
     btn_extend_short: '⏳ Extend', btn_extend: 'Extend', extend_title: 'Extend the subscription of {email}',
     extend_current_end: 'Current end: {date}', extend_no_end: 'No end date recorded',
     extend_plan_label: 'Plan', extend_days_label: 'Added duration',
@@ -1903,7 +1905,7 @@ function renderClients() {
       <td>${fmtDate(c.plan_valid_until)}</td><td>${boutiqueCell(c)}</td><td>${c.payments_count}</td>
       <td>${fmtMoney(c.total_paid)}</td><td>${fmtDate(c.created_at)}</td>
       <td>${clientWhatsappCell(c)}</td>
-      <td style="white-space:nowrap">${c.status === 'deletion_pending' ? '' : '<button class="ghost" onclick="openExtendModal('+jsArg(c.id)+')">'+t('btn_extend_short')+'</button> <button class="ghost" onclick="startAccountDeletion('+jsArg(c.id)+')">'+t('btn_delete_account')+'</button>'}</td>
+      <td style="white-space:nowrap">${c.status === 'deletion_pending' ? '' : (c.email_verified === false ? '<button onclick="verifyClientEmail('+jsArg(c.id)+')" title="'+escapeAttr(t('verify_email_title'))+'">'+t('btn_verify_email')+'</button> ' : '')+'<button class="ghost" onclick="openExtendModal('+jsArg(c.id)+')">'+t('btn_extend_short')+'</button> <button class="ghost" onclick="startAccountDeletion('+jsArg(c.id)+')">'+t('btn_delete_account')+'</button>'}</td>
     </tr>`).join('')}
     </tbody></table>` : '<p style="color:var(--gray)">'+t('no_clients_match')+'</p>';
   updateClientsMailBtn();
@@ -2009,6 +2011,18 @@ function eraseBoutiqueNow(id) {
   const b = BOUTIQUE_DELETIONS.find(x => x.id === id);
   askTypedErase(tf('confirm_erase_boutique', {name: b ? b.name : ''}), confirm => {
     call('boutique_delete_now', {id, confirm}).then(data => boutiqueActionDone(data, id, null));
+  });
+}
+// Vendeur qui ne trouve pas son code de confirmation (voir admin_account_verify_email()).
+function verifyClientEmail(id) {
+  const c = CLIENTS.find(x => x.id === id);
+  if (!c) return;
+  customConfirm(tf('confirm_verify_email', {email: c.email})).then(ok => {
+    if (!ok) return;
+    call('account_verify_email', {user_id: id}).then(d => {
+      showToast(d.message || t('toast_error'), d.success ? 'success' : 'error');
+      if (d.success) { c.email_verified = true; renderClients(); }
+    });
   });
 }
 // Prolonger un abonnement sans demande du vendeur (voir admin_account_extend()).

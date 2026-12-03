@@ -221,6 +221,32 @@ const reviews = async s => (await call('/shop?action=reviews&slug=' + s.shop.slu
   check('la boutique expiree repond par un message clair', (await call('/orders?action=list&boutique_id=' + gone.shop.id, null, gone.jwt)).status === 402);
   check('la page Abonnement reste ouverte', (await call('/billing?action=plans', null, gone.jwt)).success);
 
+  console.log('Inscription avec un code a 6 chiffres');
+  const codeMail = 'parcode@essai.test', codeMail2 = 'parcode2@essai.test', codePass = 'motdepasse-essai';
+  const reg = await call('/auth?action=register', { email: codeMail, password: codePass, full_name: 'Awa Code' });
+  const firstCode = reg.data && reg.data.verify_code_dev_only;
+  check('un code a 6 chiffres est envoye', reg.success && /^\d{6}$/.test(firstCode || ''), reg);
+  const early = await call('/auth?action=login', { email: codeMail, password: codePass });
+  check('la connexion demande le code au lieu de bloquer', early.status === 403 && early.data && early.data.needs_code === true && early.data.email === codeMail, early);
+  const wrongCode = firstCode === '000000' ? '111111' : '000000';
+  const bad = await call('/auth?action=verify_code', { email: codeMail, code: wrongCode });
+  check('un mauvais code est refuse', !bad.success && /essai/.test(bad.message), bad);
+  check('changer d\'adresse exige le mot de passe', (await call('/auth?action=change_email', { email: codeMail, new_email: codeMail2, password: 'faux' })).status === 403);
+  const moved = await call('/auth?action=change_email', { email: codeMail, new_email: codeMail2, password: codePass });
+  const movedCode = moved.data && moved.data.verify_code_dev_only;
+  check('l\'adresse corrigee recoit un nouveau code', moved.success && moved.data.email === codeMail2 && /^\d{6}$/.test(movedCode || ''), moved);
+  const good = await call('/auth?action=verify_code', { email: codeMail2, code: movedCode });
+  check('le bon code confirme et connecte aussitot', good.success && good.data.token && good.data.user.email === codeMail2, good);
+  check('la session ouverte par le code fonctionne', (await call('/auth?action=me', null, good.data && good.data.token)).success);
+  check('un code deja utilise ne sert plus', (await call('/auth?action=verify_code', { email: codeMail2, code: movedCode })).status === 409);
+  const tries = await call('/auth?action=register', { email: 'essais@essai.test', password: codePass, full_name: 'Trop Essais' });
+  for (let i = 0; i < 5; i++) await call('/auth?action=verify_code', { email: 'essais@essai.test', code: tries.data.verify_code_dev_only === '000000' ? '111111' : '000000' });
+  check('apres 5 essais le bon code est bloque', (await call('/auth?action=verify_code', { email: 'essais@essai.test', code: tries.data.verify_code_dev_only })).status === 429);
+  const unverified = ((await admin('clients_list')).data || []).find(c => c.email === 'essais@essai.test') || {};
+  check('l\'administration voit l\'adresse non confirmee', unverified.email_verified === false, unverified);
+  check('l\'administration confirme l\'adresse', (await admin('account_verify_email', { user_id: unverified.id })).success);
+  check('le vendeur se connecte ensuite sans code', (await call('/auth?action=login', { email: 'essais@essai.test', password: codePass })).success);
+
   console.log("Suppression d'une seule boutique");
   const shopOwner = await newSeller('boutiqueseule');
   const shopId = shopOwner.shop.id, shopSlug = shopOwner.shop.slug;

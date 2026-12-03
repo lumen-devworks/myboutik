@@ -106,6 +106,11 @@
   .verify-box{background:var(--green-bg);border-radius:14px;padding:24px;text-align:center}
   .verify-box .ic{width:44px;height:44px;border-radius:12px;background:#fff;color:var(--green);display:flex;align-items:center;justify-content:center;margin:0 auto 14px;font-size:20px}
   .verify-box strong{word-break:break-all}
+  .code-boxes{display:flex;gap:8px;justify-content:center;margin:18px 0 12px}
+  .code-boxes input{width:44px;height:54px;text-align:center;font-size:24px;font-weight:700;border:1.5px solid var(--border);border-radius:10px;padding:0}
+  .code-boxes input:focus{outline:2px solid var(--blue);border-color:transparent}
+  .email-hint{font-size:13px;background:#fffbeb;color:#92400e;border-radius:8px;padding:8px 10px;margin-top:6px}
+  .email-hint a{font-weight:700;text-decoration:underline;cursor:pointer}
   .dev-link{margin-top:14px;font-size:12px;word-break:break-all;background:#fff;border-radius:8px;padding:8px;color:var(--gray)}
   .lang-switch{display:flex;gap:3px;background:var(--bg);border:1px solid var(--border);border-radius:999px;padding:3px}
   .lang-switch button{background:none;color:var(--gray);border:none;padding:6px 10px;font-size:11px;font-weight:700;border-radius:999px;cursor:pointer}
@@ -175,7 +180,7 @@
       <div class="sub" id="registerSub">Lancez votre boutique en quelques minutes</div>
       <div id="registerMsg"></div>
       <div class="field"><label id="regNameLabel">Nom complet</label><input type="text" id="regName" autocomplete="name"></div>
-      <div class="field"><label id="regEmailLabel">Email</label><input type="email" id="regEmail" autocomplete="email"></div>
+      <div class="field"><label id="regEmailLabel">Email</label><input type="email" id="regEmail" autocomplete="email" onblur="checkEmailTypo()" oninput="document.getElementById('regEmailHint').innerHTML=''"><div id="regEmailHint"></div></div>
       <div class="field"><label id="regPasswordLabel">Mot de passe</label>
         <div class="password-wrap"><input type="password" id="regPassword" autocomplete="new-password">
           <button type="button" class="pw-toggle" onclick="togglePasswordVisibility('regPassword', this)">🙈</button></div>
@@ -186,16 +191,26 @@
     </div>
 
     <div id="viewPending" style="display:none">
-      <h2 id="pendingTitle">Créer un compte</h2>
-      <div class="sub" id="pendingSub">Lancez votre boutique en quelques minutes</div>
-      <div class="verify-box">
-        <div class="ic">✉️</div>
-        <div style="font-weight:700;margin-bottom:8px" id="pendingVerifyTitle">Vérifiez votre email</div>
-        <div style="color:var(--gray);font-size:14px" id="pendingVerifyText">Nous avons envoyé un lien de confirmation à<br><strong id="pendingEmail"></strong></div>
-        <div id="pendingDevLink" class="dev-link" style="display:none"></div>
+      <h2 id="pendingTitle">Entrez votre code</h2>
+      <div class="sub" id="pendingSub"><span id="pendingSentTo">Envoyé à</span> <strong id="pendingEmail"></strong>. <span id="pendingWhere">Regardez le titre de l'e-mail ou vos Spams.</span></div>
+      <div id="pendingMsg"></div>
+      <div class="code-boxes" id="codeBoxes">
+        <input id="code0" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="Chiffre 1">
+        <input id="code1" inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Chiffre 2">
+        <input id="code2" inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Chiffre 3">
+        <input id="code3" inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Chiffre 4">
+        <input id="code4" inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Chiffre 5">
+        <input id="code5" inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Chiffre 6">
       </div>
-      <div style="text-align:center;font-size:13px;color:var(--gray);margin-top:16px" id="pendingNoEmailText">Pas d'email reçu ? Vérifiez votre dossier spam.</div>
-      <button class="btn btn-ghost btn-block" style="margin-top:10px" onclick="resendVerification()" id="pendingResendBtn">Renvoyer l'email de confirmation</button>
+      <button class="btn btn-ghost btn-block" onclick="pasteVerifyCode()" id="pasteCodeBtn">📋 Coller le code</button>
+      <button class="btn btn-primary btn-block" style="margin-top:10px" onclick="submitVerifyCode()" id="verifyCodeBtn">Valider</button>
+      <div class="switch"><a onclick="resendVerification()" id="pendingResendBtn">Renvoyer le code</a></div>
+      <div class="switch"><a onclick="toggleChangeEmail()" id="pendingWrongEmail">Je me suis trompé d'e-mail</a></div>
+      <div id="changeEmailBox" style="display:none;margin-top:12px">
+        <div class="field"><label id="changeEmailLabel" for="changeEmailInput">Bonne adresse e-mail</label><input type="email" id="changeEmailInput" autocomplete="email"></div>
+        <button class="btn btn-primary btn-block" onclick="submitChangeEmail()" id="changeEmailBtn">Envoyer le code à cette adresse</button>
+      </div>
+      <div id="pendingDevLink" class="dev-link" style="display:none"></div>
       <div class="switch" id="pendingSwitch">Déjà un compte ? <a onclick="openAuth('login')">Se connecter</a></div>
     </div>
 
@@ -267,10 +282,11 @@ const I18N = {
     label_full_name: 'Nom complet',
     register_submit: 'Créer mon compte',
     register_switch_prefix: 'Déjà un compte ? ', register_switch_link: 'Se connecter',
-    pending_verify_title: 'Vérifiez votre email',
-    pending_verify_text: 'Nous avons envoyé un lien de confirmation à',
-    pending_no_email: 'Pas d\'email reçu ? Vérifiez votre dossier spam.',
-    pending_resend_btn: 'Renvoyer l\'email de confirmation',
+    pending_title: 'Entrez votre code', pending_sent_to: 'Envoyé à', pending_where: 'Regardez le titre de l\'e-mail ou vos Spams.',
+    pending_resend_btn: 'Renvoyer le code', pending_wrong_email: 'Je me suis trompé d\'e-mail', paste_code_btn: '📋 Coller le code', verify_code_btn: 'Valider',
+    code_incomplete: 'Entrez les 6 chiffres du code.', paste_code_failed: 'Copiez le code depuis l\'e-mail, puis touchez la première case et choisissez « Coller ».',
+    change_email_label: 'Bonne adresse e-mail', change_email_btn: 'Envoyer le code à cette adresse', change_email_need_password: 'Retapez votre mot de passe dans l\'écran de connexion, puis recommencez.',
+    email_typo: 'Vouliez-vous dire {email} ?', email_typo_fix: 'Corriger',
     verify_title: 'Vérification de l\'email',
     server_unreachable: 'Impossible de contacter le serveur.',
     dev_mode_link_prefix: 'Mode developpement — lien direct : ',
@@ -308,10 +324,11 @@ const I18N = {
     label_full_name: 'Full name',
     register_submit: 'Create my account',
     register_switch_prefix: 'Already have an account? ', register_switch_link: 'Log in',
-    pending_verify_title: 'Check your email',
-    pending_verify_text: 'We sent a confirmation link to',
-    pending_no_email: 'No email received? Check your spam folder.',
-    pending_resend_btn: 'Resend confirmation email',
+    pending_title: 'Enter your code', pending_sent_to: 'Sent to', pending_where: 'Look at the e-mail subject or your Spam folder.',
+    pending_resend_btn: 'Resend the code', pending_wrong_email: 'I typed the wrong e-mail', paste_code_btn: '📋 Paste the code', verify_code_btn: 'Confirm',
+    code_incomplete: 'Enter the 6 digits of the code.', paste_code_failed: 'Copy the code from the e-mail, then tap the first box and choose "Paste".',
+    change_email_label: 'Correct e-mail address', change_email_btn: 'Send the code to this address', change_email_need_password: 'Type your password again on the login screen, then try again.',
+    email_typo: 'Did you mean {email}?', email_typo_fix: 'Fix it',
     verify_title: 'Email verification',
     server_unreachable: 'Unable to reach the server.',
     dev_mode_link_prefix: 'Development mode — direct link: ',
@@ -374,12 +391,15 @@ function applyStaticTranslations() {
   document.getElementById('regPasswordLabel').textContent = t('label_password');
   document.getElementById('registerSubmitBtn').textContent = t('register_submit');
   document.getElementById('registerSwitch').innerHTML = t('register_switch_prefix')+'<a onclick="openAuth(\'login\')">'+t('register_switch_link')+'</a>';
-  document.getElementById('pendingTitle').textContent = t('register_title');
-  document.getElementById('pendingSub').textContent = t('register_sub');
-  document.getElementById('pendingVerifyTitle').textContent = t('pending_verify_title');
-  document.getElementById('pendingVerifyText').firstChild.textContent = t('pending_verify_text');
-  document.getElementById('pendingNoEmailText').textContent = t('pending_no_email');
+  document.getElementById('pendingTitle').textContent = t('pending_title');
+  document.getElementById('pendingSentTo').textContent = t('pending_sent_to');
+  document.getElementById('pendingWhere').textContent = t('pending_where');
   document.getElementById('pendingResendBtn').textContent = t('pending_resend_btn');
+  document.getElementById('pendingWrongEmail').textContent = t('pending_wrong_email');
+  document.getElementById('pasteCodeBtn').textContent = t('paste_code_btn');
+  document.getElementById('verifyCodeBtn').textContent = t('verify_code_btn');
+  document.getElementById('changeEmailLabel').textContent = t('change_email_label');
+  document.getElementById('changeEmailBtn').textContent = t('change_email_btn');
   document.getElementById('pendingSwitch').innerHTML = t('register_switch_prefix')+'<a onclick="openAuth(\'login\')">'+t('register_switch_link')+'</a>';
   document.getElementById('verifyTitle').textContent = t('verify_title');
   document.getElementById('verifySubmitBtn').textContent = t('login_submit');
@@ -448,12 +468,17 @@ function doLogin() {
   const email = document.getElementById('loginEmail').value.trim();
   const password = document.getElementById('loginPassword').value;
   setMsg('loginMsg','','');
-  api('/auth?action=login', {method:'POST', body:JSON.stringify({email,password})}).then(({data}) => {
+  const page_url = window.location.origin + window.location.pathname;
+  api('/auth?action=login', {method:'POST', body:JSON.stringify({email,password,page_url})}).then(({data}) => {
+    if (!data.success && data.data && data.data.needs_code) { PENDING_PASSWORD = password; return showCodeScreen(data.data.email, data.data.verify_code_dev_only, data.message); }
     if (!data.success) return setMsg('loginMsg', data.message, 'error');
-    localStorage.setItem('myboutik_token', data.data.token);
-    localStorage.setItem('myboutik_user', JSON.stringify(data.data.user));
-    acceptTeamInviteIfPresent(data.data.token).then(() => { window.location.href = 'dashboard/index.html' + AFTER_LOGIN_HASH; });
+    startSession(data.data);
   });
+}
+function startSession(d) {
+  localStorage.setItem('myboutik_token', d.token);
+  localStorage.setItem('myboutik_user', JSON.stringify(d.user));
+  acceptTeamInviteIfPresent(d.token).then(() => { window.location.href = 'dashboard/index.html' + AFTER_LOGIN_HASH; });
 }
 
 function doForgotPassword() {
@@ -492,25 +517,133 @@ function doRegister() {
   const ref = sessionStorage.getItem('myboutik_ref') || '';
   api('/auth?action=register', {method:'POST', body:JSON.stringify({full_name,email,password,page_url,ref})}).then(({data}) => {
     if (!data.success) return setMsg('registerMsg', data.message, 'error');
-    document.getElementById('pendingEmail').textContent = data.data.email;
-    const devLink = document.getElementById('pendingDevLink');
-    if (data.data.verify_link_dev_only) {
-      devLink.style.display = 'block';
-      devLink.innerHTML = t('dev_mode_link_prefix')+'<a href="'+data.data.verify_link_dev_only+'">'+data.data.verify_link_dev_only+'</a>';
-    } else {
-      devLink.style.display = 'none';
-    }
-    showView('pending');
+    PENDING_PASSWORD = password;
+    showCodeScreen(data.data.email, data.data.verify_code_dev_only, '');
   });
 }
 
+// ============================================================
+// Ecran du code a 6 chiffres : remplissage automatique (iPhone, iOS 17+, via
+// autocomplete="one-time-code"), collage du code ou de tout l'e-mail, et
+// validation automatique au 6e chiffre.
+// ============================================================
+let PENDING_PASSWORD = ''; // garde en memoire le temps de corriger l'adresse (jamais enregistre)
+let CODE_SUBMITTING = false;
+const codeInputs = () => [0,1,2,3,4,5].map(i => document.getElementById('code'+i));
+function showCodeScreen(email, devCode, message) {
+  document.getElementById('pendingEmail').textContent = email;
+  document.getElementById('changeEmailBox').style.display = 'none';
+  setMsg('pendingMsg', message || '', 'success');
+  const devLink = document.getElementById('pendingDevLink');
+  devLink.style.display = devCode ? 'block' : 'none';
+  devLink.textContent = devCode ? 'Mode developpement — code : ' + devCode : '';
+  codeInputs().forEach(i => { i.value = ''; });
+  openAuth('pending');
+  setTimeout(() => document.getElementById('code0').focus(), 80);
+}
+function fillCode(digits, from) {
+  const boxes = codeInputs();
+  String(digits).replace(/\D/g, '').split('').slice(0, 6 - from).forEach((d, k) => { boxes[from + k].value = d; });
+  const next = boxes.find(b => !b.value);
+  (next || boxes[5]).focus();
+  if (boxes.every(b => b.value)) submitVerifyCode();
+}
+function setupCodeBoxes() {
+  codeInputs().forEach((box, i) => {
+    box.addEventListener('input', () => {
+      const v = box.value.replace(/\D/g, '');
+      box.value = '';
+      if (v) fillCode(v, i);
+      setMsg('pendingMsg', '', '');
+    });
+    box.addEventListener('keydown', e => {
+      if (e.key === 'Backspace' && !box.value && i > 0) { const prev = codeInputs()[i - 1]; prev.value = ''; prev.focus(); e.preventDefault(); }
+      if (e.key === 'Enter') submitVerifyCode();
+    });
+    // Coller le code ou tout le texte de l'e-mail : on retrouve les 6 chiffres.
+    box.addEventListener('paste', e => {
+      const text = (e.clipboardData || window.clipboardData).getData('text') || '';
+      const m = text.match(/\b\d{6}\b/) || [text.replace(/\D/g, '').slice(0, 6)];
+      if (m[0]) { e.preventDefault(); codeInputs().forEach(b => { b.value = ''; }); fillCode(m[0], 0); }
+    });
+  });
+}
+function pasteVerifyCode() {
+  if (!navigator.clipboard || !navigator.clipboard.readText) { setMsg('pendingMsg', t('paste_code_failed'), 'error'); return; }
+  navigator.clipboard.readText().then(text => {
+    const m = String(text).match(/\b\d{6}\b/);
+    if (!m) { setMsg('pendingMsg', t('paste_code_failed'), 'error'); return; }
+    codeInputs().forEach(b => { b.value = ''; });
+    fillCode(m[0], 0);
+  }).catch(() => setMsg('pendingMsg', t('paste_code_failed'), 'error'));
+}
+function submitVerifyCode() {
+  const code = codeInputs().map(b => b.value).join('');
+  if (code.length !== 6) { setMsg('pendingMsg', t('code_incomplete'), 'error'); return; }
+  if (CODE_SUBMITTING) return;
+  CODE_SUBMITTING = true;
+  const email = document.getElementById('pendingEmail').textContent;
+  api('/auth?action=verify_code', {method:'POST', body:JSON.stringify({email, code})}).then(({data}) => {
+    CODE_SUBMITTING = false;
+    if (!data.success) {
+      setMsg('pendingMsg', data.message, 'error');
+      codeInputs().forEach(b => { b.value = ''; });
+      document.getElementById('code0').focus();
+      return;
+    }
+    PENDING_PASSWORD = '';
+    startSession(data.data);
+  });
+}
 function resendVerification() {
   const email = document.getElementById('pendingEmail').textContent;
   const page_url = window.location.origin + window.location.pathname;
   api('/auth?action=resend', {method:'POST', body:JSON.stringify({email,page_url})}).then(({data}) => {
-    showToast(data.message || t('resend_fallback'), 'info');
+    setMsg('pendingMsg', data.message || t('resend_fallback'), data.success ? 'success' : 'error');
+    if (data.data && data.data.verify_code_dev_only) showCodeScreen(email, data.data.verify_code_dev_only, data.message);
   });
 }
+function toggleChangeEmail() {
+  const box = document.getElementById('changeEmailBox');
+  box.style.display = box.style.display === 'none' ? 'block' : 'none';
+  if (box.style.display === 'block') { document.getElementById('changeEmailInput').value = document.getElementById('pendingEmail').textContent; document.getElementById('changeEmailInput').focus(); }
+}
+function submitChangeEmail() {
+  const email = document.getElementById('pendingEmail').textContent;
+  const new_email = document.getElementById('changeEmailInput').value.trim();
+  if (!PENDING_PASSWORD) { setMsg('pendingMsg', t('change_email_need_password'), 'error'); return; }
+  const page_url = window.location.origin + window.location.pathname;
+  api('/auth?action=change_email', {method:'POST', body:JSON.stringify({email, new_email, password: PENDING_PASSWORD, page_url})}).then(({data}) => {
+    if (!data.success) { setMsg('pendingMsg', data.message, 'error'); return; }
+    showCodeScreen(data.data.email, data.data.verify_code_dev_only, data.message);
+  });
+}
+// Faute de frappe dans l'adresse (gmial.com, gmail.co…) : on propose la bonne.
+const EMAIL_DOMAINS = ['gmail.com', 'yahoo.fr', 'yahoo.com', 'hotmail.com', 'hotmail.fr', 'outlook.com', 'outlook.fr', 'live.fr', 'icloud.com'];
+function editDistance(a, b) {
+  const d = Array.from({length: a.length + 1}, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+function emailSuggestion(email) {
+  const m = String(email).trim().toLowerCase().match(/^([^@\s]+)@([^@\s]+)$/);
+  if (!m || EMAIL_DOMAINS.includes(m[2])) return '';
+  let best = '', score = 3;
+  EMAIL_DOMAINS.forEach(dom => { const n = editDistance(m[2], dom); if (n < score) { score = n; best = dom; } });
+  if (!best && /^(gmail|yahoo|hotmail|outlook)$/.test(m[2])) best = m[2] + (m[2] === 'yahoo' ? '.fr' : '.com');
+  return best ? m[1] + '@' + best : '';
+}
+function checkEmailTypo() {
+  const input = document.getElementById('regEmail'), hint = document.getElementById('regEmailHint');
+  const better = emailSuggestion(input.value);
+  hint.innerHTML = better ? '<div class="email-hint">' + escapeText(tfText('email_typo', {email: better})) + ' <a onclick="applyEmailSuggestion(\'' + better.replace(/'/g, '') + '\')">' + escapeText(t('email_typo_fix')) + '</a></div>' : '';
+}
+function applyEmailSuggestion(email) { document.getElementById('regEmail').value = email; document.getElementById('regEmailHint').innerHTML = ''; }
+function escapeText(v) { return String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function tfText(key, vars) { return t(key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? ''); }
+setupCodeBoxes();
 
 function checkVerifyToken() {
   const params = new URLSearchParams(window.location.search);

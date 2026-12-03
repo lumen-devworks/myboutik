@@ -648,6 +648,9 @@ const DELETED_THUMB_KEEP_DAYS = 7;
 // Rappels d'abonnement par e-mail (reglables dans l'administration). Jours par
 // rapport a l'expiration : 0 = le jour meme, -3 = trois jours apres.
 const PLAN_REMINDER_OFFSETS = [7, 5, 3, 1, 0, -3];
+// Code de confirmation d'e-mail (voir send_verify_code()).
+const VERIFY_CODE_MINUTES = 30;
+const VERIFY_CODE_MAX_TRIES = 5;
 const PLAN_REMINDER_MAX_CHOICES = [50, 100, 150, 200];
 const PLAN_REMINDER_DEFAULTS = ['enabled' => true, 'days' => [5, 1, 0], 'daily_max' => 150];
 const PLATFORM_SETTINGS_DDL = "CREATE TABLE IF NOT EXISTS platform_settings (
@@ -1926,6 +1929,8 @@ function route_auth($action) {
     switch ($action) {
         case 'register': auth_register(); break;
         case 'verify':   auth_verify(); break;
+        case 'verify_code':  auth_verify_code(); break;
+        case 'change_email': auth_change_email(); break;
         case 'resend':   auth_resend(); break;
         case 'login':    auth_login(); break;
         case 'me':       auth_me(); break;
@@ -1982,11 +1987,80 @@ function auth_register() {
       [$id, $email, password_hash($password, PASSWORD_DEFAULT), $fullName, $token, $myReferralCode, $referredBy]);
 
     $verifyLink = auth_verify_link($token, $b['page_url'] ?? '');
-    send_email($email, 'Vérifiez votre adresse e-mail MYBOUTIK', "Cliquez sur ce lien pour activer votre compte :\n".$verifyLink);
+    $code = send_verify_code($id, $email, $verifyLink);
 
     $data = ['email' => $email];
-    if (APP_ENV === 'development') $data['verify_link_dev_only'] = $verifyLink;
-    ok($data, 'Compte cree. Verifiez votre email pour activer votre compte.', 201);
+    if (APP_ENV === 'development') { $data['verify_link_dev_only'] = $verifyLink; $data['verify_code_dev_only'] = $code; }
+    ok($data, 'Compte cree. Entrez le code recu par e-mail.', 201);
+}
+
+// ============================================================
+// CODE DE CONFIRMATION A 6 CHIFFRES — remplace le clic sur un lien (souvent
+// ouvert dans un autre navigateur, ou perdu dans les spams). Le code est dans
+// le TITRE de l'e-mail : il se lit dans la notification sans ouvrir l'e-mail.
+// Le lien reste dans l'e-mail en secours. Valable VERIFY_CODE_MINUTES, 5 essais.
+// ============================================================
+function ensure_verify_code_columns() {
+    q("ALTER TABLE users ADD COLUMN IF NOT EXISTS verify_code_hash VARCHAR(64)");
+    q("ALTER TABLE users ADD COLUMN IF NOT EXISTS verify_code_expires_at TIMESTAMP");
+    q("ALTER TABLE users ADD COLUMN IF NOT EXISTS verify_code_tries INT DEFAULT 0");
+}
+function verify_code_hash($userId, $code) { return hash('sha256', $userId.'|'.$code.'|'.JWT_SECRET); }
+// Cree un nouveau code, l'envoie et le renvoie (pour les tests en developpement).
+function send_verify_code($userId, $email, $verifyLink) {
+    ensure_verify_code_columns();
+    $code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+    q("UPDATE users SET verify_code_hash=?, verify_code_expires_at=NOW() + (?::text || ' minutes')::interval, verify_code_tries=0, verification_sent_at=NOW() WHERE id=?",
+      [verify_code_hash($userId, $code), VERIFY_CODE_MINUTES, $userId]);
+    send_email($email, $code.' est votre code MyBoutik',
+        "Votre code de confirmation MyBoutik :\n\n".$code
+        ."\n\nEntrez-le sur l'écran de MyBoutik. Il est valable ".VERIFY_CODE_MINUTES." minutes."
+        ."\n\nVous pouvez aussi confirmer votre adresse avec ce lien :\n".$verifyLink
+        ."\n\nVous n'avez rien demandé ? Ignorez simplement cet e-mail.");
+    return $code;
+}
+function auth_session_payload($user) {
+    $token = jwt_make(['sub'=>$user['id'], 'typ'=>'owner', 'tv'=>(int)($user['token_version'] ?? 0)]);
+    return ['token'=>$token, 'user'=>['id'=>$user['id'], 'email'=>$user['email'], 'full_name'=>$user['full_name']]];
+}
+// Le bon code confirme l'e-mail et connecte aussitot (plus besoin de retaper le mot de passe).
+function auth_verify_code() {
+    rate_limit_check('auth_verify_code', 30, 300);
+    ensure_verify_code_columns();
+    $email = strtolower(trim(bg('email', '')));
+    $code = preg_replace('/\D/', '', (string)bg('code', ''));
+    $user = q("SELECT * FROM users WHERE email=?", [$email])->fetch();
+    if (!$user || strlen($code) !== 6) fail('Code incorrect', 400);
+    if ($user['email_verified_at']) fail('Cette adresse est deja confirmee : connectez-vous.', 409);
+    if (!$user['verify_code_hash'] || strtotime((string)$user['verify_code_expires_at']) < time()) fail('Ce code a expire. Touchez « Renvoyer le code ».', 410);
+    if ((int)$user['verify_code_tries'] >= VERIFY_CODE_MAX_TRIES) fail('Trop d\'essais. Touchez « Renvoyer le code » pour en recevoir un nouveau.', 429);
+    if (!hash_equals($user['verify_code_hash'], verify_code_hash($user['id'], $code))) {
+        q("UPDATE users SET verify_code_tries=COALESCE(verify_code_tries,0)+1 WHERE id=?", [$user['id']]);
+        $left = VERIFY_CODE_MAX_TRIES - (int)$user['verify_code_tries'] - 1;
+        fail($left > 0 ? 'Code incorrect. Il vous reste '.$left.' essai(s).' : 'Trop d\'essais. Touchez « Renvoyer le code » pour en recevoir un nouveau.', 400);
+    }
+    q("UPDATE users SET email_verified_at=NOW(), verification_token=NULL, verify_code_hash=NULL, verify_code_tries=0 WHERE id=?", [$user['id']]);
+    if ($user['status'] !== 'active') fail('Compte suspendu ou bloque', 403);
+    ok(auth_session_payload($user), 'Adresse confirmee. Bienvenue !');
+}
+// « Je me suis trompe d'e-mail » : corrige l'adresse d'un compte pas encore confirme,
+// avec le mot de passe choisi a l'inscription, puis envoie un nouveau code.
+function auth_change_email() {
+    rate_limit_check('auth_change_email', 5, 300);
+    $b = body();
+    $old = strtolower(trim($b['email'] ?? ''));
+    $new = strtolower(trim($b['new_email'] ?? ''));
+    if (!filter_var($new, FILTER_VALIDATE_EMAIL)) fail('Adresse email invalide');
+    $user = q("SELECT id, password_hash, email_verified_at FROM users WHERE email=?", [$old])->fetch();
+    if (!$user || !password_verify((string)($b['password'] ?? ''), $user['password_hash'])) fail('Mot de passe incorrect', 403);
+    if ($user['email_verified_at']) fail('Cette adresse est deja confirmee : elle ne peut plus etre changee ici.', 409);
+    if ($new !== $old && q("SELECT 1 FROM users WHERE email=?", [$new])->fetchColumn()) fail('Un compte existe deja avec cet email', 409);
+    $token = bin2hex(random_bytes(24));
+    q("UPDATE users SET email=?, verification_token=? WHERE id=?", [$new, $token, $user['id']]);
+    $code = send_verify_code($user['id'], $new, auth_verify_link($token, $b['page_url'] ?? ''));
+    $data = ['email' => $new];
+    if (APP_ENV === 'development') $data['verify_code_dev_only'] = $code;
+    ok($data, 'Adresse corrigee. Un nouveau code vient d\'etre envoye.');
 }
 
 function auth_verify_link($token, $pageUrl = '') {
@@ -2019,12 +2093,14 @@ function auth_resend() {
     $user = q("SELECT id,email_verified_at FROM users WHERE email=?", [$email])->fetch();
     // Reponse volontairement identique que l'email existe ou non, pour ne
     // pas laisser deviner quels emails sont deja inscrits.
+    $data = null;
     if ($user && !$user['email_verified_at']) {
         $token = bin2hex(random_bytes(24));
-        q("UPDATE users SET verification_token=?, verification_sent_at=NOW() WHERE id=?", [$token, $user['id']]);
-        send_email($email, 'Vérifiez votre adresse e-mail MYBOUTIK', "Cliquez sur ce lien pour activer votre compte :\n".auth_verify_link($token, bg('page_url','')));
+        q("UPDATE users SET verification_token=? WHERE id=?", [$token, $user['id']]);
+        $code = send_verify_code($user['id'], $email, auth_verify_link($token, bg('page_url','')));
+        if (APP_ENV === 'development') $data = ['verify_code_dev_only' => $code];
     }
-    ok(null, 'Si un compte existe avec cet email, un nouveau lien vient d\'etre envoye.');
+    ok($data, 'Si un compte existe avec cet email, un nouveau code vient d\'etre envoye.');
 }
 
 function auth_login() {
@@ -2039,12 +2115,22 @@ function auth_login() {
     if (!$user || !password_verify($password, $user['password_hash'])) fail('Email ou mot de passe incorrect', 401);
     if ($user['status'] === 'deletion_pending') fail('Ce compte est en cours de suppression. Ecrivez a contact@myboutik.online pour le recuperer.', 403);
     if ($user['status'] !== 'active') fail('Compte suspendu ou bloque', 403);
-    if (!$user['email_verified_at']) fail('Veuillez verifier votre email avant de vous connecter', 403);
-
-    $token = jwt_make(['sub'=>$user['id'], 'typ'=>'owner', 'tv'=>(int)($user['token_version'] ?? 0)]);
-    ok(['token'=>$token, 'user'=>[
-        'id'=>$user['id'], 'email'=>$user['email'], 'full_name'=>$user['full_name'],
-    ]], 'Connecte');
+    if (!$user['email_verified_at']) {
+        // Adresse pas encore confirmee : au lieu de bloquer, un code part (au plus
+        // un par minute) et la page d'accueil affiche l'ecran du code (needs_code).
+        $code = null;
+        if (!$user['verification_sent_at'] || strtotime((string)$user['verification_sent_at']) < time() - 60) {
+            $token = $user['verification_token'] ?: bin2hex(random_bytes(24));
+            if (!$user['verification_token']) q("UPDATE users SET verification_token=? WHERE id=?", [$token, $user['id']]);
+            $code = send_verify_code($user['id'], $user['email'], auth_verify_link($token, $b['page_url'] ?? ''));
+        }
+        http_response_code(403);
+        $data = ['needs_code' => true, 'email' => $user['email']];
+        if (APP_ENV === 'development' && $code) $data['verify_code_dev_only'] = $code;
+        echo json_encode(['success'=>false, 'message'=>t('Confirmez votre adresse : entrez le code recu par e-mail.'), 'data'=>$data], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    ok(auth_session_payload($user), 'Connecte');
 }
 
 // Meme construction que auth_verify_link() (voir ce commentaire pour le
@@ -5775,6 +5861,7 @@ function route_admin($action) {
         case 'account_extend':          admin_account_extend(); break;
         case 'plan_reminders_get':      admin_plan_reminders_get(); break;
         case 'plan_reminders_save':     admin_plan_reminders_save(); break;
+        case 'account_verify_email':    admin_account_verify_email(); break;
         case 'boutique_deletion_list':  admin_boutique_deletion_list(); break;
         case 'boutique_delete_start':   admin_boutique_delete_start(); break;
         case 'boutique_delete_cancel':  admin_boutique_delete_cancel(); break;
@@ -5838,7 +5925,7 @@ function admin_account_delete_now() {
 }
 function admin_clients_list() {
     ensure_account_deletion_columns();
-    $users = q("SELECT id, email, full_name, plan, plan_status, plan_valid_until, whatsapp_number, created_at, status FROM users ORDER BY created_at DESC")->fetchAll();
+    $users = q("SELECT id, email, full_name, plan, plan_status, plan_valid_until, whatsapp_number, created_at, status, (email_verified_at IS NOT NULL) AS email_verified FROM users ORDER BY created_at DESC")->fetchAll();
     foreach ($users as &$u) {
         $owned = q("SELECT name FROM boutiques WHERE owner_user_id=? ORDER BY created_at", [$u['id']])->fetchAll();
         $u['boutique_count'] = count($owned);
@@ -6981,6 +7068,13 @@ function plan_reminders_tick() {
     } catch (Throwable $e) {
         error_log('[MYBOUTIK] rappels abonnement: '.$e->getMessage());
     }
+}
+// Quand un vendeur ne trouve pas son code : l'administration confirme son adresse.
+function admin_account_verify_email() {
+    $id = body()['user_id'] ?? '';
+    $email = q("UPDATE users SET email_verified_at=COALESCE(email_verified_at, NOW()), verification_token=NULL WHERE id=? RETURNING email", [$id])->fetchColumn();
+    if (!$email) fail('Compte introuvable', 404);
+    ok(['email' => $email], 'Adresse confirmee : le vendeur peut se connecter.');
 }
 function admin_plan_reminders_get() {
     $accounts = array_map(fn($u) => [

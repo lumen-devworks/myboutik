@@ -544,6 +544,9 @@ const I18N = {
     kpi_pending: 'Commandes reçues',
     kpi_revenue_total: 'Revenus encaissés (total)',
     no_boutiques_yet: 'Aucune boutique pour le moment.',
+    first_shop_title: 'Créons votre boutique', first_shop_sub: 'Dernière étape, c\'est presque fini. Vous pourrez tout modifier plus tard.',
+    boutique_name_required: 'Indiquez le nom de votre boutique', btn_create_my_shop: 'Créer ma boutique',
+    country_prefilled_hint: 'Pré-rempli : touchez la case pour choisir un autre pays dans la liste.',
     btn_create_first_boutique: 'Créer ma première boutique',
     label_orders_word: 'commandes',
     label_pending_word: 'en attente',
@@ -1299,6 +1302,9 @@ const I18N = {
     kpi_pending: 'Orders received',
     kpi_revenue_total: 'Revenue collected (total)',
     no_boutiques_yet: 'No shop yet.',
+    first_shop_title: 'Let\'s create your shop', first_shop_sub: 'Last step, you\'re almost done. You can change everything later.',
+    boutique_name_required: 'Enter the name of your shop', btn_create_my_shop: 'Create my shop',
+    country_prefilled_hint: 'Pre-filled: tap the box to pick another country from the list.',
     btn_create_first_boutique: 'Create my first shop',
     label_orders_word: 'orders',
     label_pending_word: 'pending',
@@ -2399,7 +2405,13 @@ function renderBoutiquesList() {
   document.getElementById('content').innerHTML = html;
   const grid = document.getElementById('boutiquesGrid');
   if (BOUTIQUES.length === 0) {
-    grid.innerHTML = '<div class="card empty" style="grid-column:1/-1"><div class="big">🏬</div>'+t('no_boutiques_yet')+'<br><br><button class="btn btn-primary" onclick="openCreateBoutique()">'+t('btn_create_first_boutique')+'</button></div>';
+    document.getElementById('content').innerHTML = `<div class="card" style="max-width:480px;margin:10px auto;padding:26px">
+      <div style="font-size:36px;text-align:center">🏬</div>
+      <h2 style="text-align:center;margin:6px 0 4px">${t('first_shop_title')}</h2>
+      <p class="muted" style="text-align:center;margin:0 0 18px">${t('first_shop_sub')}</p>
+      ${boutiqueFormFieldsHtml()}
+      <button class="btn btn-primary btn-block" style="margin-top:6px" onclick="submitCreateBoutique()">${t('btn_create_my_shop')}</button>
+    </div>`;
     return;
   }
   grid.innerHTML = BOUTIQUES.map(b => `
@@ -2419,25 +2431,33 @@ function renderBoutiquesList() {
 function openCreateBoutique() {
   openModal(`
     <h2>${t('modal_create_boutique_title')}</h2>
-    <div id="createBoutiqueMsg"></div>
-    <div class="field"><label>${t('label_boutique_name')}</label><input id="newBoutiqueName" placeholder="${t('placeholder_boutique_name')}"></div>
-    <div class="field"><label>${t('label_boutique_country')}</label>${countryPickerHtml('newBoutiqueCountry', '')}</div>
-    <div class="field"><label>${t('label_boutique_city')}</label><input id="newBoutiqueCity" placeholder="${t('placeholder_boutique_city')}"></div>
+    ${boutiqueFormFieldsHtml()}
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeModal()">${t('btn_cancel')}</button>
       <button class="btn btn-primary" onclick="submitCreateBoutique()">${t('btn_create')}</button>
     </div>
   `);
 }
+// Champs de creation d'une boutique (fenetre « + Creer une boutique » et ecran de la
+// premiere boutique) : pays pre-rempli, modifiable dans la liste ; message sous chaque case.
+function boutiqueFormFieldsHtml() {
+  const err = id => '<div id="'+id+'" style="color:#b91c1c;font-size:13px;margin-top:4px"></div>';
+  return `<div id="createBoutiqueMsg"></div>
+    <div class="field"><label>${t('label_boutique_name')}</label><input id="newBoutiqueName" placeholder="${t('placeholder_boutique_name')}" oninput="document.getElementById('newBoutiqueNameErr').textContent=''">${err('newBoutiqueNameErr')}</div>
+    <div class="field"><label>${t('label_boutique_country')}</label>${countryPickerHtml('newBoutiqueCountry', "Côte d'Ivoire")}
+      <div class="muted" style="font-size:12px;margin-top:4px">${t('country_prefilled_hint')}</div>${err('newBoutiqueCountryErr')}</div>
+    <div class="field"><label>${t('label_boutique_city')}</label><input id="newBoutiqueCity" placeholder="${t('placeholder_boutique_city')}" oninput="document.getElementById('newBoutiqueCityErr').textContent=''">${err('newBoutiqueCityErr')}</div>`;
+}
 function submitCreateBoutique() {
   const name = document.getElementById('newBoutiqueName').value.trim();
   const city = document.getElementById('newBoutiqueCity').value.trim();
   const countryRaw = document.getElementById('newBoutiqueCountry').value.trim();
   const country = canonicalCountry(countryRaw);
-  if (!name) return;
-  if (!countryRaw) { document.getElementById('createBoutiqueMsg').innerHTML = '<div class="msg error">'+t('boutique_country_required')+'</div>'; return; }
-  if (!country) { document.getElementById('createBoutiqueMsg').innerHTML = '<div class="msg error">'+t('boutique_country_invalid')+'</div>'; return; }
-  if (!city) { document.getElementById('createBoutiqueMsg').innerHTML = '<div class="msg error">'+t('boutique_city_required')+'</div>'; return; }
+  const show = (id, key) => { document.getElementById(id).textContent = key ? t(key) : ''; };
+  show('newBoutiqueNameErr', name ? '' : 'boutique_name_required');
+  show('newBoutiqueCountryErr', !countryRaw ? 'boutique_country_required' : !country ? 'boutique_country_invalid' : '');
+  show('newBoutiqueCityErr', city ? '' : 'boutique_city_required');
+  if (!name || !country || !city) return;
   post('/boutiques?action=create', {name, city, country}).then(({data}) => {
     if (!data.success) { document.getElementById('createBoutiqueMsg').innerHTML = '<div class="msg error">'+data.message+'</div>'; return; }
     closeModal();
