@@ -3702,8 +3702,7 @@ function renderProductFormModal(p, allProducts, categories) {
     <div class="field">
       <label>${t('label_related_products')}</label>
       ${pickableProducts.length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
-        <button type="button" class="btn btn-ghost btn-sm" onclick="setAllRelated(true)">☑️ ${t('btn_select_all')}</button>
-        <button type="button" class="btn btn-ghost btn-sm" onclick="setAllRelated(false)">⬜ ${t('btn_deselect_all')}</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="relatedToggleBtn" onclick="toggleAllRelated()">☑️ ${t('btn_select_all')}</button>
         <span class="muted" style="font-size:12px" id="relatedCount"></span>
       </div>
       <div style="max-height:220px;overflow-y:auto;border:1px solid var(--border);border-radius:9px;padding:8px">
@@ -4050,10 +4049,18 @@ function renderStock(bt) {
     `;
   });
 }
-function setAllRelated(on) { document.querySelectorAll('.relatedProductCheck').forEach(c => { c.checked = on; }); updateRelatedCount(); }
+// Un seul bouton : coche tout s'il reste une case vide, sinon decoche tout.
+function toggleAllRelated() {
+  const all = document.querySelectorAll('.relatedProductCheck');
+  const on = document.querySelectorAll('.relatedProductCheck:checked').length < all.length;
+  all.forEach(c => { c.checked = on; });
+  updateRelatedCount();
+}
 function updateRelatedCount() {
-  const all = document.querySelectorAll('.relatedProductCheck'), el = document.getElementById('relatedCount');
-  if (el) el.textContent = tf('related_selected', {n: document.querySelectorAll('.relatedProductCheck:checked').length, total: all.length});
+  const all = document.querySelectorAll('.relatedProductCheck'), n = document.querySelectorAll('.relatedProductCheck:checked').length;
+  const el = document.getElementById('relatedCount'), btn = document.getElementById('relatedToggleBtn');
+  if (el) el.textContent = tf('related_selected', {n, total: all.length});
+  if (btn) btn.textContent = all.length && n === all.length ? '⬜ ' + t('btn_deselect_all') : '☑️ ' + t('btn_select_all');
 }
 function adjustStock(id, delta) { post('/products?action=stock_adjust', {boutique_id:CURRENT.id, id, delta}).then(()=>route()); }
 // Photo + nom d'un produit dans une liste ; la photo s'agrandit au toucher.
