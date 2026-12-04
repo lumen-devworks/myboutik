@@ -959,9 +959,8 @@ function setLang(lang) {
     if (CURRENT_REVENUE_YEAR) renderRevenue();
   }
 }
-// Lien de la plateforme a partager. « ?v=2 » : WhatsApp garde longtemps l'ancien apercu
-// d'un lien ; ce parametre (sans effet sur la page) lui fait lire la nouvelle image.
-const SHARE_LINK = 'https://myboutik.online/?v=2';
+// Lien officiel de la plateforme (son apercu WhatsApp montre l'image share-image.jpg).
+const SHARE_LINK = 'https://myboutik.online';
 function renderShareCard() {
   const card = document.getElementById('shareCard');
   if (!card) return;
