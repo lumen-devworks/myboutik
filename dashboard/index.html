@@ -270,6 +270,8 @@
 <script src="../install.js"></script>
 <script>
 const API_URL = window.MYBOUTIK_API_URL || 'http://localhost:8000';
+// Lien unique des boutiques (voir shop_short_link() cote serveur).
+const SHOP_LINK_BASE = window.MYBOUTIK_SHOP_LINK_BASE || 'https://boutique.myboutik.online';
 // let (pas const) : logoutOtherDevices() remplace ce jeton par un nouveau
 // une fois l'ancien invalide, pour que CETTE session continue de
 // fonctionner sans recharger la page (voir api() plus bas, qui lit
@@ -1050,6 +1052,7 @@ const I18N = {
     label_logo: 'Logo',
     label_public_store_link: 'Lien public de la boutique',
     label_preview_store_link: 'Lien avec aperçu (recommandé pour les statuts/réseaux sociaux)',
+    single_link_note: 'C\'est le lien de votre boutique, à partager partout (WhatsApp, statuts, Facebook…) : il affiche le logo, le nom et la description de votre boutique. Ajoutez votre logo ci-dessus pour qu\'il apparaisse, sinon c\'est l\'image MyBoutik qui s\'affiche.',
     preview_link_note: 'Utilisez ce lien (au lieu du lien simple ci-dessus) partout où vous collez le lien vous-même — Statut WhatsApp, story Instagram, etc. — pour que la photo, le nom et la description de votre boutique s\'affichent. Les boutons de partage ci-dessus l\'utilisent déjà automatiquement.',
     btn_copy: 'Copier',
     share_note: 'Chaque bouton ouvre le réseau avec le lien déjà rempli — plus besoin de le recopier à la main. Instagram et TikTok ne permettent pas ce pré-remplissage depuis un site : le lien est copié automatiquement, il ne reste qu\'à le coller dans votre bio ou une story/vidéo.',
@@ -1810,6 +1813,7 @@ const I18N = {
     label_logo: 'Logo',
     label_public_store_link: 'Public shop link',
     label_preview_store_link: 'Link with preview (recommended for statuses/social media)',
+    single_link_note: 'This is your shop link, to share everywhere (WhatsApp, statuses, Facebook…): it shows your shop logo, name and description. Add your logo above so it appears, otherwise the MyBoutik image shows.',
     preview_link_note: 'Use this link (instead of the plain link above) anywhere you paste the link yourself - WhatsApp Status, Instagram story, etc. - so your shop\'s photo, name and description show up. The share buttons above already use it automatically.',
     btn_copy: 'Copy',
     share_note: 'Each button opens the network with the link already filled in — no need to copy it by hand. Instagram and TikTok don\'t allow this pre-filling from a website: the link is copied automatically, just paste it into your bio or a story/video.',
@@ -4579,7 +4583,7 @@ function renderSettingsForm(bt) {
       </div>
       <div class="field"><label>${t('label_public_store_link')}</label>
         <div class="field-row">
-          <input id="storeLinkInput" value="${window.location.origin + window.location.pathname.replace(/dashboard\/.*/, '')}store/index.html?b=${escapeHtml(bt.slug)}" readonly>
+          <input id="storeLinkInput" value="${escapeHtml(SHOP_LINK_BASE + '/' + bt.slug)}" readonly>
           <button type="button" class="btn btn-ghost" onclick="copyInput('storeLinkInput')">${t('btn_copy')}</button>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
@@ -4590,15 +4594,8 @@ function renderSettingsForm(bt) {
           <button type="button" class="btn btn-ghost btn-sm" onclick="shareStoreOn('instagram')">📸 Instagram</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="shareStoreOn('tiktok')">🎵 TikTok</button>
         </div>
-        <div class="muted" style="font-size:12px;margin-top:6px">${t('share_note')}</div>
-      </div>
-      <div class="field">
-        <label>${t('label_preview_store_link')}</label>
-        <div class="field-row">
-          <input id="previewLinkInput" value="${API_URL}/preview?action=shop&slug=${escapeHtml(bt.slug)}" readonly>
-          <button type="button" class="btn btn-ghost" onclick="copyInput('previewLinkInput')">${t('btn_copy')}</button>
-        </div>
-        <div class="muted" style="font-size:12px;margin-top:6px">${t('preview_link_note')}</div>
+        <div class="muted" style="font-size:12px;margin-top:6px">${t('single_link_note')}</div>
+        <div class="muted" style="font-size:12px;margin-top:4px">${t('share_note')}</div>
       </div>
       <div class="field-row">
         <div class="field"><label>${t('label_default_delivery_fee')}</label><input id="setDeliveryFee" type="number" min="0" step="${moneyStep()}" value="${bt.default_delivery_fee||0}"></div>
@@ -5057,7 +5054,7 @@ function copyInput(id) {
 // est 100% en JavaScript, les robots de previsualisation ne l'executent
 // pas). Voir route_preview() cote serveur.
 function storeLink() {
-  return API_URL + '/preview?action=shop&slug=' + encodeURIComponent(CURRENT.slug);
+  return SHOP_LINK_BASE + '/' + encodeURIComponent(CURRENT.slug);
 }
 // Chaque reseau a sa propre URL de partage "toute prete" (le fameux
 // "intent" web) - pas d'API a appeler, juste ouvrir ce lien suffit a

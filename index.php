@@ -99,6 +99,9 @@ define('BREVO_SENDER_NAME', env_value('BREVO_SENDER_NAME') ?: 'MYBOUTIK');
 // pour le CTA de l'annuaire. Configurable par env var pour ne pas casser au
 // prochain demenagement d'hebergement (deja arrive une fois cette session).
 define('FRONTEND_BASE_URL', rtrim(env_value('FRONTEND_BASE_URL') ?: 'https://myboutik.online', '/'));
+// Lien unique d'une boutique : https://boutique.myboutik.online/nom-de-la-boutique
+// (meme serveur que l'API, adresse ajoutee sur Render et chez Namecheap).
+define('SHOP_LINK_BASE', rtrim(env_value('SHOP_LINK_BASE') ?: 'https://boutique.myboutik.online', '/'));
 // Numero unique reutilise partout (instructions de paiement, bouton
 // WhatsApp "J'ai paye", copie en un clic cote tableau de bord) - un seul
 // endroit a modifier si ce numero change un jour.
@@ -1140,6 +1143,8 @@ register_shutdown_function(function () {
     }
 });
 try {
+    // boutique.myboutik.online/... : lien unique des boutiques, pas l'API.
+    if (strtolower(explode(':', $_SERVER['HTTP_HOST'] ?? '')[0]) === parse_url(SHOP_LINK_BASE, PHP_URL_HOST)) shop_short_link($uri);
     switch ($module) {
         case 'install':   route_install(); break;
         case 'auth':      route_auth($action); break;
@@ -3433,11 +3438,31 @@ function preview_not_found() {
     echo 'Introuvable';
     exit;
 }
-function preview_html($title, $description, $imageUrl, $redirectUrl) {
+// Lien unique : /nom-de-la-boutique (la boutique) ou /nom-de-la-boutique/produit.
+// WhatsApp y lit le nom, la description et l'image ; le visiteur est aussitot
+// envoye vers la vraie boutique.
+function shop_short_link($uri) {
+    $segs = array_values(array_filter(explode('/', (string)$uri), 'strlen'));
+    $first = $segs[0] ?? '';
+    if ($first === 'robots.txt') { header('Content-Type: text/plain; charset=utf-8'); echo "User-agent: *\nAllow: /\n"; exit; }
+    if ($first === '' || $first === 'favicon.ico') { header('Location: '.FRONTEND_BASE_URL.'/', true, 302); exit; }
+    $_GET['slug'] = rawurldecode($first);
+    if (isset($segs[1])) { $_GET['p'] = rawurldecode($segs[1]); preview_product(); }
+    preview_shop();
+}
+// Image de MyBoutik quand la boutique ou le produit n'a pas de photo : l'apercu
+// n'est jamais vide.
+function preview_default_image() { return FRONTEND_BASE_URL.'/share-image.jpg'; }
+function preview_html($title, $description, $imageUrl, $redirectUrl, $pageUrl = '') {
     header('Content-Type: text/html; charset=utf-8');
     $title = htmlspecialchars($title, ENT_QUOTES, 'UTF-8');
     $description = htmlspecialchars($description, ENT_QUOTES, 'UTF-8');
-    $imageAttr = $imageUrl ? '<meta property="og:image" content="'.htmlspecialchars($imageUrl, ENT_QUOTES, 'UTF-8').'">' : '';
+    $isDefault = !$imageUrl;
+    $imageUrl = $imageUrl ?: preview_default_image();
+    $imageAttr = '<meta property="og:image" content="'.htmlspecialchars($imageUrl, ENT_QUOTES, 'UTF-8').'">'
+        .($isDefault ? '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">' : '')
+        .'<meta property="og:site_name" content="MyBoutik">'
+        .($pageUrl ? '<meta property="og:url" content="'.htmlspecialchars($pageUrl, ENT_QUOTES, 'UTF-8').'">' : '');
     $redirectJs = json_encode($redirectUrl, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
     $redirectUrl = htmlspecialchars($redirectUrl, ENT_QUOTES, 'UTF-8');
     echo '<!doctype html><html lang="fr"><head><meta charset="utf-8">'
@@ -3476,7 +3501,7 @@ function preview_shop() {
     $desc = trim($bt['description'] ?? '') !== '' ? $bt['description'] : 'Decouvrez '.$bt['name'].' sur MYBOUTIK - paiement a la livraison.';
     $image = $bt['logo_url'] ? preview_self_base().'/image?action=boutique_logo&slug='.urlencode($slug) : null;
     $redirect = FRONTEND_BASE_URL.'/store/index.html?b='.urlencode($slug);
-    preview_html($title, $desc, $image, $redirect);
+    preview_html($title, $desc, $image, $redirect, SHOP_LINK_BASE.'/'.rawurlencode($slug));
 }
 function preview_product() {
     $slug = trim($_GET['slug'] ?? '');
@@ -3490,7 +3515,7 @@ function preview_product() {
     $desc = trim($row['description'] ?? '') !== '' ? $row['description'] : ($row['name'].' a '.$price.' chez '.$row['boutique_name'].' sur MYBOUTIK.');
     $image = $row['image_url'] ? preview_self_base().'/image?action=product_photo&slug='.urlencode($slug).'&p='.urlencode($productSlug) : null;
     $redirect = FRONTEND_BASE_URL.'/store/index.html?b='.urlencode($slug).'&p='.urlencode($productSlug);
-    preview_html($title, $desc, $image, $redirect);
+    preview_html($title, $desc, $image, $redirect, SHOP_LINK_BASE.'/'.rawurlencode($slug).'/'.rawurlencode($productSlug));
 }
 
 // Boutique visible publiquement (vitrine, annuaire) : active ET abonnement

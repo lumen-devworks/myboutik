@@ -158,6 +158,22 @@ const reviews = async s => (await call('/shop?action=reviews&slug=' + s.shop.slu
   await call('/products?action=delete', { boutique_id: seller.shop.id, id: neverSold.data.id }, seller.jwt);
   check('un produit jamais commande ne garde rien', (await fetch(API + '/image?action=item_thumb&id=' + neverSold.data.id)).status === 404);
 
+  console.log('Lien unique boutique.myboutik.online');
+  const shortGet = path => new Promise((resolve, reject) => {
+    const u = new URL(API);
+    require('http').get({ host: u.hostname, port: u.port, path, headers: { Host: 'boutique.myboutik.online', 'User-Agent': 'WhatsApp/2.23' } }, res => {
+      let body = ''; res.on('data', c => body += c); res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location, body }));
+    }).on('error', reject);
+  });
+  const withLogo = await shortGet('/' + seller.shop.slug);
+  check('le lien court montre le nom et le logo de la boutique', withLogo.status === 200 && withLogo.body.includes('og:title') && withLogo.body.includes('Boutique vendeur') && withLogo.body.includes('boutique_logo'), withLogo.body.slice(0, 300));
+  check('le lien court envoie vers la boutique', withLogo.body.includes('store/index.html?b=' + seller.shop.slug));
+  const noLogoShop = await newSeller('sanslogo');
+  const noLogo = await shortGet('/' + noLogoShop.shop.slug);
+  check('sans logo, l\'image MyBoutik s\'affiche', noLogo.status === 200 && noLogo.body.includes('share-image.jpg'), noLogo.body.slice(0, 300));
+  check('l\'adresse seule renvoie vers la page d\'accueil', (await shortGet('/')).status === 302);
+  check('une boutique inconnue ne montre rien', (await shortGet('/boutique-qui-nexiste-pas')).status === 404);
+
   console.log('Plan du site pour Google');
   const sitemap = async () => (await fetch(API + '/sitemap')).text();
   const shopLoc = 'b=' + seller.shop.slug;

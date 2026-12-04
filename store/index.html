@@ -4,6 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Boutique</title>
+<meta property="og:title" content="Boutique en ligne sur MyBoutik">
+<meta property="og:description" content="Commandez en ligne et payez à la livraison.">
+<meta property="og:image" content="https://myboutik.online/share-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:site_name" content="MyBoutik">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#ea580c">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -892,7 +900,7 @@ function openProduct(id) {
 function shareProductOnWhatsApp(productId) {
   const p = PRODUCTS.find(x => x.id === productId);
   if (!p) return;
-  const link = API_URL + '/preview?action=product&slug=' + encodeURIComponent(SLUG) + '&p=' + encodeURIComponent(p.slug || '');
+  const link = (window.MYBOUTIK_SHOP_LINK_BASE || 'https://boutique.myboutik.online') + '/' + encodeURIComponent(SLUG) + '/' + encodeURIComponent(p.slug || '');
   const text = p.name + ' — ' + fmtMoney(p.price, BOUTIQUE.currency) + '\n' + link;
   window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
 }
