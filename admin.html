@@ -219,6 +219,7 @@
         <span class="period-inputs" id="periodInputs"></span>
       </div>
     </div>
+    <div class="card" data-panel="overview" id="shareCard"></div>
     <div class="stats-grid" id="statsGrid" data-panel="overview"></div>
     <div data-panel="overview">
       <h3 id="h3PeriodStats" style="margin:4px 0 12px"></h3>
@@ -537,6 +538,10 @@ const I18N = {
     rem_wa_expired: 'Bonjour {name}, ici l\'équipe MYBOUTIK. Votre abonnement {plan} a expiré le {date} : vos boutiques sont en pause, mais tout est gardé. Pour le renouveler : {link}',
     col_expiry: 'Expiration',
     btn_verify_email: '✅ Confirmer l\x27e-mail', verify_email_title: 'Le vendeur ne trouve pas son code : confirmer son adresse pour qu\x27il puisse se connecter', confirm_verify_email: 'Confirmer l\x27adresse {email} ? Le vendeur pourra se connecter sans code.',
+    share_title: 'Partager MyBoutik', share_sub: 'Le lien de la plateforme, avec l\'aperçu que verront vos contacts.',
+    share_copy: '📋 Copier le lien', share_copied: 'Lien copié', share_copy_msg: '📋 Copier le message',
+    share_message: 'Créez votre boutique en ligne avec MyBoutik : catalogue, commandes, livraisons et paiement à la livraison 👉 {link}',
+    share_preview_label: 'Aperçu dans WhatsApp et Facebook', share_msg_label: 'Message prêt à envoyer',
     btn_extend_short: '⏳ Prolonger', btn_extend: 'Prolonger', extend_title: "Prolonger l'abonnement de {email}",
     extend_current_end: 'Fin actuelle : {date}', extend_no_end: 'Aucune date de fin enregistrée',
     extend_plan_label: 'Formule', extend_days_label: 'Durée ajoutée',
@@ -779,6 +784,10 @@ const I18N = {
     rem_wa_expired: 'Hello {name}, this is the MYBOUTIK team. Your {plan} subscription expired on {date}: your shops are paused, but everything is kept. To renew it: {link}',
     col_expiry: 'Expiry',
     btn_verify_email: '✅ Confirm e-mail', verify_email_title: 'The seller cannot find their code: confirm their address so they can log in', confirm_verify_email: 'Confirm the address {email}? The seller will be able to log in without a code.',
+    share_title: 'Share MyBoutik', share_sub: 'The platform link, with the preview your contacts will see.',
+    share_copy: '📋 Copy the link', share_copied: 'Link copied', share_copy_msg: '📋 Copy the message',
+    share_message: 'Create your online shop with MyBoutik: catalog, orders, deliveries and cash on delivery 👉 {link}',
+    share_preview_label: 'Preview in WhatsApp and Facebook', share_msg_label: 'Message ready to send',
     btn_extend_short: '⏳ Extend', btn_extend: 'Extend', extend_title: 'Extend the subscription of {email}',
     extend_current_end: 'Current end: {date}', extend_no_end: 'No end date recorded',
     extend_plan_label: 'Plan', extend_days_label: 'Added duration',
@@ -950,7 +959,56 @@ function setLang(lang) {
     if (CURRENT_REVENUE_YEAR) renderRevenue();
   }
 }
+// Lien de la plateforme a partager. « ?v=2 » : WhatsApp garde longtemps l'ancien apercu
+// d'un lien ; ce parametre (sans effet sur la page) lui fait lire la nouvelle image.
+const SHARE_LINK = 'https://myboutik.online/?v=2';
+function renderShareCard() {
+  const card = document.getElementById('shareCard');
+  if (!card) return;
+  const msg = tf('share_message', {link: SHARE_LINK});
+  card.innerHTML = `
+    <h3 style="margin:0 0 4px">🔗 ${t('share_title')}</h3>
+    <p style="color:var(--gray);margin:0 0 14px">${t('share_sub')}</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;align-items:start">
+      <div>
+        <div style="font-size:12.5px;color:var(--gray);margin-bottom:6px">${t('share_preview_label')}</div>
+        <a href="${SHARE_LINK}" target="_blank" rel="noopener" style="display:block;border:1px solid var(--border);border-radius:12px;overflow:hidden;text-decoration:none;color:inherit;max-width:420px">
+          <img src="share-image.jpg" alt="MyBoutik" style="display:block;width:100%;height:auto">
+          <div style="padding:10px 12px;background:#f8fafc">
+            <div style="font-size:12px;color:var(--gray)">myboutik.online</div>
+            <div style="font-weight:700">MYBOUTIK — Vendez en ligne, simplement</div>
+            <div style="font-size:13px;color:var(--gray)">Créez votre boutique en ligne, ajoutez vos produits et recevez vos commandes en paiement à la livraison.</div>
+          </div>
+        </a>
+      </div>
+      <div>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">
+          <input id="shareLinkInput" value="${SHARE_LINK}" readonly style="flex:1;min-width:0">
+          <button onclick="copyShareText(SHARE_LINK)">${t('share_copy')}</button>
+        </div>
+        <div style="font-size:12.5px;color:var(--gray);margin-bottom:6px">${t('share_msg_label')}</div>
+        <div style="border:1px solid var(--border);border-radius:10px;padding:10px;font-size:14px;margin-bottom:10px;white-space:pre-wrap">${escapeAttr(msg)}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener" style="display:inline-block;padding:9px 14px;border-radius:10px;background:#16a34a;color:#fff;text-decoration:none;font-weight:700">💬 WhatsApp</a>
+          <a href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(SHARE_LINK)}" target="_blank" rel="noopener" style="display:inline-block;padding:9px 14px;border-radius:10px;background:#1877f2;color:#fff;text-decoration:none;font-weight:700">📘 Facebook</a>
+          <button class="ghost" onclick="copyShareText(${jsArg(msg)})">${t('share_copy_msg')}</button>
+        </div>
+      </div>
+    </div>`;
+}
+function copyShareText(text) {
+  const done = () => showToast(t('share_copied'), 'success');
+  if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done)); return; }
+  fallbackCopy(text, done);
+}
+function fallbackCopy(text, done) {
+  const ta = document.createElement('textarea');
+  ta.value = text; document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); done(); } catch (e) { /* copie impossible : le lien reste affiche */ }
+  ta.remove();
+}
 function applyStaticTranslations() {
+  renderShareCard();
   document.documentElement.lang = LANG;
   document.getElementById('subtitleText').textContent = t('subtitle');
   [['Overview','overview'],['Boutiques','boutiques'],['Quality','quality'],['Subs','subs'],['Clients','clients'],['Revenue','revenue'],['Feedback','feedback'],['Announcements','announcements'],['Demo','demo']]
