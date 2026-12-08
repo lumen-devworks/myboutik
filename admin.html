@@ -220,6 +220,7 @@
       </div>
     </div>
     <div class="card" data-panel="overview" id="shareCard"></div>
+    <div class="card" data-panel="overview" id="emailCheckCard"></div>
     <div class="stats-grid" id="statsGrid" data-panel="overview"></div>
     <div data-panel="overview">
       <h3 id="h3PeriodStats" style="margin:4px 0 12px"></h3>
@@ -567,6 +568,14 @@ const I18N = {
     confirm_erase_now: 'Effacer définitivement {email} maintenant ?\n\nAttention : boutiques, produits, commandes et clients seront perdus, sans restauration possible depuis ce panneau. Tapez SUPPRIMER pour confirmer.',
     h4_suspicious_reviews: 'Avis à vérifier',
     btn_test_alert: 'Tester l\'alerte e-mail',
+    ec_title: 'Envoi des e-mails (codes, rappels…)', ec_sub: 'Vérifie la connexion à Brevo et envoie un e-mail d\'essai, avec la réponse exacte de Brevo.',
+    ec_to_label: 'Adresse qui recevra l\'e-mail d\'essai', ec_btn: '📧 Tester l\'envoi', ec_btn_check: '🔎 Vérifier sans envoyer', ec_wait: 'Vérification en cours…',
+    ec_key_missing: 'La clé Brevo (BREVO_API_KEY) est absente du serveur : aucun e-mail ne peut partir. Ajoutez-la sur Render → myboutik-api → Environment.',
+    ec_key_ok: 'Clé Brevo présente et acceptée par Brevo.', ec_key_bad: 'Brevo refuse la clé du serveur (code {code}) : {msg}. Créez une nouvelle clé dans Brevo et remplacez-la sur Render.',
+    ec_sender_missing: 'Aucune adresse d\'expéditeur (BREVO_SENDER_EMAIL) sur le serveur.', ec_sender: 'Expéditeur : {email}',
+    ec_sender_active: 'Expéditeur validé dans Brevo.', ec_sender_inactive: 'L\'expéditeur {email} n\'est pas validé dans Brevo : validez-le dans Brevo → Expéditeurs.', ec_sender_absent: 'L\'expéditeur {email} n\'existe pas dans Brevo : ajoutez-le dans Brevo → Expéditeurs, ou changez BREVO_SENDER_EMAIL sur Render.',
+    ec_credits: 'E-mails restants : {n}', ec_test_ok: 'Brevo a accepté l\'e-mail d\'essai (code {code}). S\'il n\'arrive pas en 2 minutes, regardez les Spams, puis Brevo → Transactionnel → Logs.',
+    ec_test_bad: 'Brevo a refusé l\'e-mail d\'essai (code {code}) : {msg}', ec_last_error: 'Dernier échec d\'envoi : {date} — code {code} — {msg}', ec_no_error: 'Aucun échec d\'envoi enregistré depuis le dernier redémarrage du serveur.',
     suspicious_reviews_note: 'Ce sont des signaux à vérifier, pas des preuves : un bon client peut aussi laisser plusieurs avis.',
     col_alert: 'Alerte', col_last_review: 'Dernier avis',
     alert_same_phone: '{n} avis avec le même numéro (…{end}) en 90 jours',
@@ -813,6 +822,14 @@ const I18N = {
     confirm_erase_now: 'Permanently erase {email} now?\n\nWarning: shops, products, orders and customers will be lost, with no restore from this panel. Type SUPPRIMER to confirm.',
     h4_suspicious_reviews: 'Reviews to check',
     btn_test_alert: 'Test the email alert',
+    ec_title: 'E-mail sending (codes, reminders…)', ec_sub: 'Checks the connection to Brevo and sends a test e-mail, with Brevo\'s exact answer.',
+    ec_to_label: 'Address that will receive the test e-mail', ec_btn: '📧 Test sending', ec_btn_check: '🔎 Check without sending', ec_wait: 'Checking…',
+    ec_key_missing: 'The Brevo key (BREVO_API_KEY) is missing from the server: no e-mail can go out. Add it on Render → myboutik-api → Environment.',
+    ec_key_ok: 'Brevo key present and accepted by Brevo.', ec_key_bad: 'Brevo rejects the server key (code {code}): {msg}. Create a new key in Brevo and replace it on Render.',
+    ec_sender_missing: 'No sender address (BREVO_SENDER_EMAIL) on the server.', ec_sender: 'Sender: {email}',
+    ec_sender_active: 'Sender validated in Brevo.', ec_sender_inactive: 'The sender {email} is not validated in Brevo: validate it in Brevo → Senders.', ec_sender_absent: 'The sender {email} does not exist in Brevo: add it in Brevo → Senders, or change BREVO_SENDER_EMAIL on Render.',
+    ec_credits: 'E-mails left: {n}', ec_test_ok: 'Brevo accepted the test e-mail (code {code}). If it does not arrive within 2 minutes, check Spam, then Brevo → Transactional → Logs.',
+    ec_test_bad: 'Brevo refused the test e-mail (code {code}): {msg}', ec_last_error: 'Last sending failure: {date} — code {code} — {msg}', ec_no_error: 'No sending failure recorded since the server last restarted.',
     suspicious_reviews_note: 'These are signals to check, not proof: a good customer can also leave several reviews.',
     col_alert: 'Alert', col_last_review: 'Latest review',
     alert_same_phone: '{n} reviews from the same number (…{end}) in 90 days',
@@ -995,6 +1012,54 @@ function renderShareCard() {
       </div>
     </div>`;
 }
+// Diagnostic de l'envoi d'e-mails (voir admin_email_check() cote serveur).
+function renderEmailCheckCard(result) {
+  const card = document.getElementById('emailCheckCard');
+  if (!card) return;
+  const prev = document.getElementById('emailCheckTo');
+  const to = prev ? prev.value : '';
+  card.innerHTML = `
+    <h3 style="margin:0 0 4px">✉️ ${t('ec_title')}</h3>
+    <p style="color:var(--gray);margin:0 0 12px">${t('ec_sub')}</p>
+    <label for="emailCheckTo" style="display:block;font-size:13px;margin-bottom:4px">${t('ec_to_label')}</label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+      <input id="emailCheckTo" type="email" value="${escapeAttr(to)}" placeholder="vous@gmail.com" style="flex:1;min-width:200px">
+      <button onclick="runEmailCheck(true)">${t('ec_btn')}</button>
+      <button class="ghost" onclick="runEmailCheck(false)">${t('ec_btn_check')}</button>
+    </div>
+    <div id="emailCheckResult">${result || ''}</div>`;
+}
+function ecLine(ok, text) {
+  return '<div style="padding:8px 10px;border-radius:8px;margin-bottom:6px;font-size:14px;background:' + (ok ? '#ecfdf5;color:#065f46' : '#fef2f2;color:#991b1b') + '">' + (ok ? '✅ ' : '❌ ') + escapeAttr(text) + '</div>';
+}
+function brevoMsg(detail) {
+  try { const j = JSON.parse(detail); return j.message || j.code || detail; } catch (e) { return detail || ''; }
+}
+function runEmailCheck(send) {
+  const to = send ? document.getElementById('emailCheckTo').value.trim() : '';
+  document.getElementById('emailCheckResult').innerHTML = '<p style="color:var(--gray)">' + t('ec_wait') + '</p>';
+  call('email_check', {to}).then(d => {
+    if (!d.success) { renderEmailCheckCard(ecLine(false, d.message || t('toast_error'))); return; }
+    const r = d.data, lines = [];
+    if (!r.key_present) lines.push(ecLine(false, t('ec_key_missing')));
+    else if (r.key_ok) lines.push(ecLine(true, t('ec_key_ok')));
+    else lines.push(ecLine(false, tf('ec_key_bad', {code: r.key_status, msg: r.key_message})));
+    if (!r.sender) lines.push(ecLine(false, t('ec_sender_missing')));
+    else {
+      lines.push('<div style="font-size:13px;color:var(--gray);margin:2px 0 6px">' + escapeAttr(tf('ec_sender', {email: r.sender + ' (' + r.sender_name + ')'})) + '</div>');
+      if (r.sender_status === 'active') lines.push(ecLine(true, t('ec_sender_active')));
+      if (r.sender_status === 'inactive') lines.push(ecLine(false, tf('ec_sender_inactive', {email: r.sender})));
+      if (r.sender_status === 'absent') lines.push(ecLine(false, tf('ec_sender_absent', {email: r.sender})));
+    }
+    (r.plan || []).filter(p => p.credits !== null && p.credits !== undefined).forEach(p => lines.push('<div style="font-size:13px;color:var(--gray);margin-bottom:6px">' + escapeAttr(tf('ec_credits', {n: p.credits})) + ' (' + escapeAttr(p.type) + ')</div>'));
+    if (r.test) {
+      const ok = r.test.code >= 200 && r.test.code < 300;
+      lines.push(ecLine(ok, ok ? tf('ec_test_ok', {code: r.test.code}) : tf('ec_test_bad', {code: r.test.code, msg: brevoMsg(r.test.detail)})));
+    }
+    lines.push('<div style="font-size:13px;color:var(--gray);margin-top:8px">' + escapeAttr(r.last_error ? tf('ec_last_error', {date: new Date(r.last_error.at).toLocaleString(LANG === 'en' ? 'en-US' : 'fr-FR'), code: r.last_error.code, msg: brevoMsg(r.last_error.detail)}) : t('ec_no_error')) + '</div>');
+    renderEmailCheckCard(lines.join(''));
+  });
+}
 function copyShareText(text) {
   const done = () => showToast(t('share_copied'), 'success');
   if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done)); return; }
@@ -1008,6 +1073,7 @@ function fallbackCopy(text, done) {
 }
 function applyStaticTranslations() {
   renderShareCard();
+  renderEmailCheckCard('');
   document.documentElement.lang = LANG;
   document.getElementById('subtitleText').textContent = t('subtitle');
   [['Overview','overview'],['Boutiques','boutiques'],['Quality','quality'],['Subs','subs'],['Clients','clients'],['Revenue','revenue'],['Feedback','feedback'],['Announcements','announcements'],['Demo','demo']]

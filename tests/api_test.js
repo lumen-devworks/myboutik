@@ -196,6 +196,8 @@ const reviews = async s => (await call('/shop?action=reviews&slug=' + s.shop.slu
   check('mauvais mot de passe refuse', (await call('/admin?action=clients_list', { password: 'faux' })).status === 403);
   check('liste des clients', (await admin('clients_list')).success);
   check('bouton de test de l\'alerte', (await admin('test_error_alert')).success);
+  const mailCheck = await admin('email_check', { to: 'essai@essai.test' });
+  check('le diagnostic des e-mails repond', mailCheck.success && mailCheck.data.key_present === false && mailCheck.data.test && mailCheck.data.test.code === 0, mailCheck);
   const alerts = await admin('suspicious_reviews_list');
   check('liste des avis a verifier', alerts.success && Array.isArray(alerts.data.same_phone), alerts);
 

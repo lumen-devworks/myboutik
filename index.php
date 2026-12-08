@@ -1058,7 +1058,18 @@ function send_email($to, $subject, $body) {
     // Le corps peut contenir un lien de connexion ou un code vendu : jamais
     // dans les journaux en production, seulement en developpement local.
     error_log('[MYBOUTIK] Email a envoyer -> '.$to.' | Sujet: '.$subject.(APP_ENV === 'development' ? "\n".$body : ''));
-    if (!BREVO_API_KEY || !BREVO_SENDER_EMAIL || !$to) return;
+    if (!BREVO_API_KEY || !BREVO_SENDER_EMAIL || !$to) {
+        if ($to && APP_ENV !== 'development') mail_failure_note(0, 'Cle Brevo ou expediteur absent du serveur');
+        return;
+    }
+    [$code, $res] = brevo_send($to, $subject, $body);
+    if ($code < 200 || $code >= 300) {
+        error_log('[MYBOUTIK] Brevo erreur HTTP '.$code.': '.$res);
+        mail_failure_note($code, $res);
+    }
+}
+// Envoi reel par Brevo ; renvoie [code HTTP, reponse] (0 si Brevo est injoignable).
+function brevo_send($to, $subject, $body) {
     try {
         $ch = curl_init('https://api.brevo.com/v3/smtp/email');
         curl_setopt_array($ch, [
@@ -1073,13 +1084,65 @@ function send_email($to, $subject, $body) {
                 'textContent' => $body,
             ], JSON_UNESCAPED_UNICODE),
         ]);
-        $res = curl_exec($ch);
-        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        if ($code >= 300) error_log('[MYBOUTIK] Brevo erreur HTTP '.$code.': '.$res);
+        $res = (string)curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        if ($res === '' && curl_errno($ch)) $res = 'Brevo injoignable : '.curl_error($ch);
         curl_close($ch);
+        return [$code, $res];
     } catch (Throwable $e) {
         error_log('[MYBOUTIK] Brevo exception: '.$e->getMessage());
+        return [0, 'Brevo injoignable : '.$e->getMessage()];
     }
+}
+// Dernier echec d'envoi, montre dans l'administration (jamais l'adresse ni le contenu).
+function mail_failure_note($code, $res) {
+    @file_put_contents(sys_get_temp_dir().'/myboutik_last_mail_error', json_encode(['at' => date('c'), 'code' => (int)$code, 'detail' => mb_substr((string)$res, 0, 300)]));
+}
+// GET sur l'API Brevo avec la cle du serveur ; renvoie [code HTTP, donnees].
+function brevo_get($path) {
+    try {
+        $ch = curl_init('https://api.brevo.com/v3/'.$path);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
+            CURLOPT_HTTPHEADER => ['accept: application/json', 'api-key: '.BREVO_API_KEY]]);
+        $res = (string)curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        return [$code, json_decode($res, true) ?: ['message' => mb_substr($res, 0, 200)]];
+    } catch (Throwable $e) {
+        return [0, ['message' => $e->getMessage()]];
+    }
+}
+// Diagnostic de l'administration : cle presente, cle acceptee, expediteur valide,
+// e-mails restants, et un vrai envoi d'essai avec la reponse exacte de Brevo.
+function admin_email_check() {
+    $to = strtolower(trim(body()['to'] ?? ''));
+    $out = ['key_present' => (bool)BREVO_API_KEY, 'sender' => BREVO_SENDER_EMAIL ?: '', 'sender_name' => BREVO_SENDER_NAME];
+    $last = @file_get_contents(sys_get_temp_dir().'/myboutik_last_mail_error');
+    $out['last_error'] = $last ? json_decode($last, true) : null;
+    if (BREVO_API_KEY) {
+        [$code, $acc] = brevo_get('account');
+        $out['key_ok'] = $code === 200;
+        $out['key_status'] = $code;
+        $out['key_message'] = $code === 200 ? '' : (string)($acc['message'] ?? '');
+        $out['plan'] = $code === 200 ? array_map(fn($p) => ['type' => $p['type'] ?? '', 'credits' => $p['credits'] ?? null, 'credits_type' => $p['creditsType'] ?? ''], (array)($acc['plan'] ?? [])) : [];
+        if ($code === 200 && BREVO_SENDER_EMAIL) {
+            [$sc, $senders] = brevo_get('senders');
+            $match = null;
+            foreach ((array)($senders['senders'] ?? []) as $s) if (strtolower($s['email'] ?? '') === strtolower(BREVO_SENDER_EMAIL)) $match = $s;
+            $out['sender_status'] = $sc !== 200 ? 'unknown' : ($match ? (!empty($match['active']) ? 'active' : 'inactive') : 'absent');
+        }
+    }
+    if ($to !== '') {
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) fail('Adresse email invalide');
+        if (!BREVO_API_KEY || !BREVO_SENDER_EMAIL) {
+            $out['test'] = ['code' => 0, 'detail' => 'Cle Brevo ou expediteur absent du serveur'];
+        } else {
+            [$code, $res] = brevo_send($to, '123456 est votre code MyBoutik (essai)', "Ceci est un e-mail d'essai envoye depuis l'administration MyBoutik.\n\nSi vous le recevez, l'envoi des codes fonctionne.");
+            $out['test'] = ['code' => $code, 'detail' => mb_substr($res, 0, 300)];
+            if ($code < 200 || $code >= 300) mail_failure_note($code, $res);
+        }
+    }
+    ok($out);
 }
 
 // Paliers de grade (gamification), calcules sur le cumul "vie" des revenus
@@ -5896,6 +5959,7 @@ function route_admin($action) {
         case 'low_reviews_list':      admin_low_reviews_list(); break;
         case 'suspicious_reviews_list': admin_suspicious_reviews_list(); break;
         case 'test_error_alert':        admin_test_error_alert(); break;
+        case 'email_check':             admin_email_check(); break;
         case 'top_boutiques':         admin_top_boutiques(); break;
         case 'period_stats':          admin_period_stats(); break;
         case 'rates_list':            admin_rates_list(); break;
