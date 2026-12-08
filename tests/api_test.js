@@ -128,6 +128,14 @@ const reviews = async s => (await call('/shop?action=reviews&slug=' + s.shop.slu
   const ownPhoto = ownList.find(p => p.id === withPhoto.data.id) || {}, ownNoPhoto = ownList.find(p => p.id === seller.productId) || {};
   check('la liste Produits donne une petite photo', String(ownPhoto.thumb_url).includes('item_thumb') && ownNoPhoto.thumb_url === '' && !JSON.stringify(ownList).includes('data:image'), [ownPhoto.thumb_url, ownNoPhoto.thumb_url]);
   check('la petite photo de la liste s\'affiche', (await imageReq(ownPhoto.thumb_url)).type === 'image/jpeg');
+  // Ajout rapide par photos : un appel par article, plusieurs photos, tailles avec stock reparti.
+  const quick = await call('/products?action=create', { boutique_id: seller.shop.id, name: 'Ensemble rapide', price: 8500, compare_at_price: 10000, cost_price: 7000, stock_qty: 50, status: 'active', is_physical: true, track_inventory: true,
+    image_url: png(500), extra_images: [png(450), png(420)], options_json: JSON.stringify([{ name: 'Taille', values: ['S', 'M', 'L', 'XL'] }]),
+    variants: [{ name: 'S', stock_qty: 13 }, { name: 'M', stock_qty: 13 }, { name: 'L', stock_qty: 12 }, { name: 'XL', stock_qty: 12 }] }, seller.jwt);
+  const quickFull = await call('/products?action=get&boutique_id=' + seller.shop.id + '&id=' + (quick.data && quick.data.id), null, seller.jwt);
+  const qv = (quickFull.data && quickFull.data.variants) || [];
+  check('ajout rapide : article cree avec ses tailles et son stock', quick.success && qv.length === 4 && qv.reduce((n, v) => n + Number(v.stock_qty), 0) === 50, qv);
+  check('ajout rapide : toutes les photos de l\'article sont gardees', quickFull.success && (quickFull.data.images || []).length >= 2, (quickFull.data && quickFull.data.images || []).length);
   await call('/products?action=update', { boutique_id: seller.shop.id, id: withPhoto.data.id, image_url: png(700) }, seller.jwt);
   const changed = JSON.parse(await (await fetch(API + '/shop?action=products&slug=' + seller.shop.slug)).text()).data.find(p => p.id === withPhoto.data.id);
   check('une nouvelle photo change d\'adresse', changed.thumb_url !== listed1.thumb_url, changed.thumb_url);
