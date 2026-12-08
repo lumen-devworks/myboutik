@@ -837,7 +837,7 @@ const I18N = {
     btn_new_product: '+ Nouveau produit',
     qa_btn: '📷 Ajout rapide par photos', qa_title: 'Ajout rapide par photos',
     qa_intro: 'Une photo = un article. Choisissez plusieurs photos d\'un coup ; ajoutez ensuite d\'autres photos à un article avec « ➕ Photos ».',
-    qa_pick: '📷 Choisir les photos', qa_common: 'Valeurs par défaut', qa_common_hint: 'Elles sont recopiées dans les cases de chaque article. Changez la case d\x27un article pour lui seul.', qa_item_stock: 'Articles disponibles', qa_more_details: '⚙️ Plus de détails', qa_less_details: '⚙️ Moins de détails', qa_item_price_missing: 'Indiquez le prix de vente de « {name} ».', qa_price: 'Prix de vente', qa_compare: 'Prix barré (facultatif)', qa_cost: 'Prix de revient (facultatif)',
+    qa_pick: '📷 Choisir les photos', qa_common: 'Valeurs par défaut', qa_common_hint: 'Elles sont recopiées dans les cases de chaque article. Changez la case d\x27un article pour lui seul.', qa_item_stock: 'Articles disponibles', qa_more_details: '⚙️ Plus de détails', qa_less_details: '⚙️ Moins de détails', qa_reset_default: '↺ défaut', qa_item_price_missing: 'Indiquez le prix de vente de « {name} ».', qa_price: 'Prix de vente', qa_compare: 'Prix barré (facultatif)', qa_cost: 'Prix de revient (facultatif)',
     qa_stock: 'Articles disponibles (par article)', qa_sizes: 'Tailles (facultatif)', qa_sizes_ph: 'S, M, L, XL', qa_sizes_hint: 'Le stock est réparti entre les tailles.',
     qa_category: 'Catégorie', qa_no_category: 'Aucune', qa_status: 'Visibilité', qa_list: 'Articles ({n})', qa_name_ph: 'Nom de l\'article', qa_more_photos: '➕ Photos',
     qa_main: 'Principale', qa_create: 'Créer {n} article(s)', qa_name_missing: 'Donnez un nom à chaque article.', qa_price_missing: 'Indiquez le prix de vente.',
@@ -1605,7 +1605,7 @@ const I18N = {
     btn_new_product: '+ New product',
     qa_btn: '📷 Quick add with photos', qa_title: 'Quick add with photos',
     qa_intro: 'One photo = one item. Pick several photos at once; then add more photos to an item with "➕ Photos".',
-    qa_pick: '📷 Choose photos', qa_common: 'Default values', qa_common_hint: 'They are copied into each item\x27s boxes. Change an item\x27s box for that item only.', qa_item_stock: 'Items available', qa_more_details: '⚙️ More details', qa_less_details: '⚙️ Fewer details', qa_item_price_missing: 'Enter the selling price of "{name}".', qa_price: 'Selling price', qa_compare: 'Compare-at price (optional)', qa_cost: 'Cost price (optional)',
+    qa_pick: '📷 Choose photos', qa_common: 'Default values', qa_common_hint: 'They are copied into each item\x27s boxes. Change an item\x27s box for that item only.', qa_item_stock: 'Items available', qa_more_details: '⚙️ More details', qa_less_details: '⚙️ Fewer details', qa_reset_default: '↺ default', qa_item_price_missing: 'Enter the selling price of "{name}".', qa_price: 'Selling price', qa_compare: 'Compare-at price (optional)', qa_cost: 'Cost price (optional)',
     qa_stock: 'Items available (per item)', qa_sizes: 'Sizes (optional)', qa_sizes_ph: 'S, M, L, XL', qa_sizes_hint: 'Stock is split between the sizes.',
     qa_category: 'Category', qa_no_category: 'None', qa_status: 'Visibility', qa_list: 'Items ({n})', qa_name_ph: 'Item name', qa_more_photos: '➕ Photos',
     qa_main: 'Main', qa_create: 'Create {n} item(s)', qa_name_missing: 'Give each item a name.', qa_price_missing: 'Enter the selling price.',
@@ -4098,12 +4098,12 @@ function openQuickAdd() {
         <div style="font-weight:700">${t('qa_common')}</div>
         <div class="muted" style="font-size:12px;margin-bottom:8px">${t('qa_common_hint')}</div>
         <div class="field-row">
-          <div class="field"><label>${t('qa_price')}</label><input id="qaPrice" type="number" min="0" inputmode="numeric" ${ch('price')}></div>
-          <div class="field"><label>${t('qa_compare')}</label><input id="qaCompare" type="number" min="0" inputmode="numeric" ${ch('compare')}></div>
+          <div class="field"><label>${t('qa_price')}</label><input id="qaPrice" type="number" min="0" inputmode="numeric" onwheel="this.blur()" ${ch('price')}></div>
+          <div class="field"><label>${t('qa_compare')}</label><input id="qaCompare" type="number" min="0" inputmode="numeric" onwheel="this.blur()" ${ch('compare')}></div>
         </div>
         <div class="field-row">
-          <div class="field"><label>${t('qa_cost')}</label><input id="qaCost" type="number" min="0" inputmode="numeric" ${ch('cost')}></div>
-          <div class="field"><label>${t('qa_stock')}</label><input id="qaStock" type="number" min="0" inputmode="numeric" value="1" ${ch('stock')}></div>
+          <div class="field"><label>${t('qa_cost')}</label><input id="qaCost" type="number" min="0" inputmode="numeric" onwheel="this.blur()" ${ch('cost')}></div>
+          <div class="field"><label>${t('qa_stock')}</label><input id="qaStock" type="number" min="0" inputmode="numeric" value="1" onwheel="this.blur()" ${ch('stock')}></div>
         </div>
         <div class="field"><label>${t('qa_sizes')}</label><input id="qaSizes" placeholder="${t('qa_sizes_ph')}" ${ch('sizes')}><div class="muted" style="font-size:12px;margin-top:3px">${t('qa_sizes_hint')}</div></div>
         <div class="field-row">
@@ -4128,9 +4128,23 @@ function qaDefaultChanged(field, value) {
   QA.items.forEach(it => { if (!it.touched[field]) it.v[field] = value; });
   qaRender();
 }
+// Case d'un article modifiee : elle ne suit plus les valeurs par defaut, sauf si
+// elle est videe ou remise a la valeur par defaut (elle redevient alors « suivie »).
 function qaItemSet(i, field, value) {
-  QA.items[i].v[field] = value;
-  QA.items[i].touched[field] = true;
+  const def = qaDefaults()[field];
+  const item = QA.items[i];
+  if (String(value).trim() === '' || String(value) === String(def)) {
+    item.v[field] = String(value).trim() === '' ? def : value;
+    item.touched[field] = false;
+  } else {
+    item.v[field] = value;
+    item.touched[field] = true;
+  }
+}
+function qaResetField(i, field) {
+  QA.items[i].touched[field] = false;
+  QA.items[i].v[field] = qaDefaults()[field];
+  qaRender();
 }
 function qaToggleDetails(i) { QA.items[i].open = !QA.items[i].open; qaRender(); }
 // index = -1 : chaque photo devient un nouvel article ; sinon, photos ajoutees a cet article.
@@ -4157,8 +4171,13 @@ function qaRender() {
   const list = document.getElementById('qaList');
   if (!list) return;
   const box = 'display:block;width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid var(--border);border-radius:9px;font-size:15px';
-  const small = (i, f, label, type) => `<div style="flex:1;min-width:120px"><div class="muted" style="font-size:12px;margin-bottom:2px">${label}</div>
-    <input ${type === 'text' ? 'placeholder="' + t('qa_sizes_ph') + '"' : 'type="number" min="0" inputmode="numeric"'} value="${escapeHtml(QA.items[i].v[f] ?? '')}" oninput="qaItemSet(${i}, '${f}', this.value)" style="${box}"></div>`;
+  // Case modifiee pour cet article : bordure orange et lien « ↺ défaut ». La molette
+  // de la souris ne change pas les chiffres (onwheel), source de 0 involontaires.
+  const small = (i, f, label, type) => {
+    const mine = !!QA.items[i].touched[f];
+    return `<div style="flex:1;min-width:120px"><div class="muted" style="font-size:12px;margin-bottom:2px;display:flex;justify-content:space-between;gap:6px">${label}${mine ? '<a style="cursor:pointer;color:#c2410c;font-weight:700;white-space:nowrap" onclick="qaResetField(' + i + ', \'' + f + '\')">' + t('qa_reset_default') + '</a>' : ''}</div>
+    <input ${type === 'text' ? 'placeholder="' + t('qa_sizes_ph') + '"' : 'type="number" min="0" inputmode="numeric" onwheel="this.blur()"'} value="${escapeHtml(QA.items[i].v[f] ?? '')}" oninput="qaItemSet(${i}, '${f}', this.value)" onchange="qaRender()" style="${box}${mine ? ';border-color:#f97316;background:#fff7ed' : ''}"></div>`;
+  };
   list.innerHTML = QA.items.length ? '<div style="font-weight:700;margin-bottom:6px">'+tf('qa_list', {n: QA.items.length})+'</div>' + QA.items.map((it, i) => `
     <div style="border:1px solid var(--border);border-radius:12px;padding:10px;margin-bottom:10px">
       <input placeholder="${t('qa_name_ph')}" value="${escapeHtml(it.name)}" oninput="QA.items[${i}].name=this.value" style="${box};margin-bottom:8px">
