@@ -162,12 +162,15 @@ const reviews = async s => (await call('/shop?action=reviews&slug=' + s.shop.slu
   const shortGet = path => new Promise((resolve, reject) => {
     const u = new URL(API);
     require('http').get({ host: u.hostname, port: u.port, path, headers: { Host: 'boutique.myboutik.online', 'User-Agent': 'WhatsApp/2.23' } }, res => {
-      let body = ''; res.on('data', c => body += c); res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location, body }));
+      let body = ''; res.on('data', c => body += c); res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location, type: res.headers['content-type'] || '', body }));
     }).on('error', reject);
   });
   const withLogo = await shortGet('/' + seller.shop.slug);
   check('le lien court montre le nom et le logo de la boutique', withLogo.status === 200 && withLogo.body.includes('og:title') && withLogo.body.includes('Boutique vendeur') && withLogo.body.includes('boutique_logo'), withLogo.body.slice(0, 300));
   check('le lien court envoie vers la boutique', withLogo.body.includes('store/index.html?b=' + seller.shop.slug));
+  const logoUrl = ((withLogo.body.match(/property="og:image" content="([^"]+)"/) || [])[1] || '').replace(/&amp;/g, '&');
+  const logoReq = await shortGet(new URL(logoUrl || 'http://x/').pathname + new URL(logoUrl || 'http://x/').search);
+  check('le logo de l\'apercu s\'affiche sur cette adresse', logoReq.status === 200 && logoReq.type.startsWith('image/'), [logoUrl, logoReq.status, logoReq.type]);
   const noLogoShop = await newSeller('sanslogo');
   const noLogo = await shortGet('/' + noLogoShop.shop.slug);
   check('sans logo, l\'image MyBoutik s\'affiche', noLogo.status === 200 && noLogo.body.includes('share-image.jpg'), noLogo.body.slice(0, 300));

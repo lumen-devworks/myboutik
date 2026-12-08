@@ -3444,6 +3444,8 @@ function preview_not_found() {
 function shop_short_link($uri) {
     $segs = array_values(array_filter(explode('/', (string)$uri), 'strlen'));
     $first = $segs[0] ?? '';
+    // Les photos de l'apercu (logo, produit) sont servies sur cette meme adresse.
+    if ($first === 'image') return;
     if ($first === 'robots.txt') { header('Content-Type: text/plain; charset=utf-8'); echo "User-agent: *\nAllow: /\n"; exit; }
     if ($first === '' || $first === 'favicon.ico') { header('Location: '.FRONTEND_BASE_URL.'/', true, 302); exit; }
     $_GET['slug'] = rawurldecode($first);
