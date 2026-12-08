@@ -837,7 +837,7 @@ const I18N = {
     btn_new_product: '+ Nouveau produit',
     qa_btn: '📷 Ajout rapide par photos', qa_title: 'Ajout rapide par photos',
     qa_intro: 'Une photo = un article. Choisissez plusieurs photos d\'un coup ; ajoutez ensuite d\'autres photos à un article avec « ➕ Photos ».',
-    qa_pick: '📷 Choisir les photos', qa_common: 'Pour tous les articles', qa_price: 'Prix de vente', qa_compare: 'Prix barré (facultatif)', qa_cost: 'Prix de revient (facultatif)',
+    qa_pick: '📷 Choisir les photos', qa_common: 'Valeurs par défaut', qa_common_hint: 'Elles sont recopiées dans les cases de chaque article. Changez la case d\x27un article pour lui seul.', qa_item_stock: 'Articles disponibles', qa_more_details: '⚙️ Plus de détails', qa_less_details: '⚙️ Moins de détails', qa_item_price_missing: 'Indiquez le prix de vente de « {name} ».', qa_price: 'Prix de vente', qa_compare: 'Prix barré (facultatif)', qa_cost: 'Prix de revient (facultatif)',
     qa_stock: 'Articles disponibles (par article)', qa_sizes: 'Tailles (facultatif)', qa_sizes_ph: 'S, M, L, XL', qa_sizes_hint: 'Le stock est réparti entre les tailles.',
     qa_category: 'Catégorie', qa_no_category: 'Aucune', qa_status: 'Visibilité', qa_list: 'Articles ({n})', qa_name_ph: 'Nom de l\'article', qa_more_photos: '➕ Photos',
     qa_main: 'Principale', qa_create: 'Créer {n} article(s)', qa_name_missing: 'Donnez un nom à chaque article.', qa_price_missing: 'Indiquez le prix de vente.',
@@ -1605,7 +1605,7 @@ const I18N = {
     btn_new_product: '+ New product',
     qa_btn: '📷 Quick add with photos', qa_title: 'Quick add with photos',
     qa_intro: 'One photo = one item. Pick several photos at once; then add more photos to an item with "➕ Photos".',
-    qa_pick: '📷 Choose photos', qa_common: 'For all items', qa_price: 'Selling price', qa_compare: 'Compare-at price (optional)', qa_cost: 'Cost price (optional)',
+    qa_pick: '📷 Choose photos', qa_common: 'Default values', qa_common_hint: 'They are copied into each item\x27s boxes. Change an item\x27s box for that item only.', qa_item_stock: 'Items available', qa_more_details: '⚙️ More details', qa_less_details: '⚙️ Fewer details', qa_item_price_missing: 'Enter the selling price of "{name}".', qa_price: 'Selling price', qa_compare: 'Compare-at price (optional)', qa_cost: 'Cost price (optional)',
     qa_stock: 'Items available (per item)', qa_sizes: 'Sizes (optional)', qa_sizes_ph: 'S, M, L, XL', qa_sizes_hint: 'Stock is split between the sizes.',
     qa_category: 'Category', qa_no_category: 'None', qa_status: 'Visibility', qa_list: 'Items ({n})', qa_name_ph: 'Item name', qa_more_photos: '➕ Photos',
     qa_main: 'Main', qa_create: 'Create {n} item(s)', qa_name_missing: 'Give each item a name.', qa_price_missing: 'Enter the selling price.',
@@ -4076,27 +4076,38 @@ function submitProductForm(id) {
 // et visibilite sont communs ; chaque article recoit son nom.
 // ============================================================
 let QA = {items: [], categories: []};
+// Cases de chaque article ; les valeurs par defaut s'y recopient tant que la
+// case n'a pas ete changee a la main pour cet article (it.touched).
+const QA_FIELDS = ['price', 'compare', 'cost', 'stock', 'sizes', 'category'];
+const QA_DEFAULT_IDS = {price: 'qaPrice', compare: 'qaCompare', cost: 'qaCost', stock: 'qaStock', sizes: 'qaSizes', category: 'qaCategory'};
+function qaDefaults() {
+  const d = {};
+  QA_FIELDS.forEach(f => { const el = document.getElementById(QA_DEFAULT_IDS[f]); d[f] = el ? el.value : ''; });
+  return d;
+}
 function openQuickAdd() {
   QA = {items: [], categories: []};
   api('/products?action=categories_list&boutique_id='+CURRENT.id).then(({data}) => {
     QA.categories = (data && data.data) || [];
+    const ch = f => 'oninput="qaDefaultChanged(\'' + f + '\', this.value)" onchange="qaDefaultChanged(\'' + f + '\', this.value)"';
     openModal(`
       <h3 style="margin:0 0 6px">📷 ${t('qa_title')}</h3>
       <p class="muted" style="font-size:13px;margin:0 0 12px">${t('qa_intro')}</p>
       <label class="btn btn-primary btn-block" style="cursor:pointer;text-align:center">${t('qa_pick')}<input type="file" accept="image/*" multiple style="display:none" onchange="qaAddPhotos(this, -1)"></label>
       <div class="card" style="margin:14px 0;padding:12px">
-        <div style="font-weight:700;margin-bottom:8px">${t('qa_common')}</div>
+        <div style="font-weight:700">${t('qa_common')}</div>
+        <div class="muted" style="font-size:12px;margin-bottom:8px">${t('qa_common_hint')}</div>
         <div class="field-row">
-          <div class="field"><label>${t('qa_price')}</label><input id="qaPrice" type="number" min="0" inputmode="numeric"></div>
-          <div class="field"><label>${t('qa_compare')}</label><input id="qaCompare" type="number" min="0" inputmode="numeric"></div>
+          <div class="field"><label>${t('qa_price')}</label><input id="qaPrice" type="number" min="0" inputmode="numeric" ${ch('price')}></div>
+          <div class="field"><label>${t('qa_compare')}</label><input id="qaCompare" type="number" min="0" inputmode="numeric" ${ch('compare')}></div>
         </div>
         <div class="field-row">
-          <div class="field"><label>${t('qa_cost')}</label><input id="qaCost" type="number" min="0" inputmode="numeric"></div>
-          <div class="field"><label>${t('qa_stock')}</label><input id="qaStock" type="number" min="0" inputmode="numeric" value="1"></div>
+          <div class="field"><label>${t('qa_cost')}</label><input id="qaCost" type="number" min="0" inputmode="numeric" ${ch('cost')}></div>
+          <div class="field"><label>${t('qa_stock')}</label><input id="qaStock" type="number" min="0" inputmode="numeric" value="1" ${ch('stock')}></div>
         </div>
-        <div class="field"><label>${t('qa_sizes')}</label><input id="qaSizes" placeholder="${t('qa_sizes_ph')}"><div class="muted" style="font-size:12px;margin-top:3px">${t('qa_sizes_hint')}</div></div>
+        <div class="field"><label>${t('qa_sizes')}</label><input id="qaSizes" placeholder="${t('qa_sizes_ph')}" ${ch('sizes')}><div class="muted" style="font-size:12px;margin-top:3px">${t('qa_sizes_hint')}</div></div>
         <div class="field-row">
-          <div class="field"><label>${t('qa_category')}</label><select id="qaCategory"><option value="">${t('qa_no_category')}</option>${QA.categories.map(c => '<option value="'+c.id+'">'+escapeHtml(c.name)+'</option>').join('')}</select></div>
+          <div class="field"><label>${t('qa_category')}</label><select id="qaCategory" ${ch('category')}>${qaCategoryOptions('')}</select></div>
           <div class="field"><label>${t('qa_status')}</label><select id="qaStatus"><option value="active">${t('product_status_active')}</option><option value="draft">${t('product_status_draft')}</option></select></div>
         </div>
       </div>
@@ -4109,6 +4120,19 @@ function openQuickAdd() {
     qaRender();
   });
 }
+function qaCategoryOptions(selected) {
+  return '<option value="">' + t('qa_no_category') + '</option>' + QA.categories.map(c => '<option value="' + c.id + '"' + (c.id === selected ? ' selected' : '') + '>' + escapeHtml(c.name) + '</option>').join('');
+}
+// Une valeur par defaut changee : recopiee dans tous les articles, sauf les cases modifiees a la main.
+function qaDefaultChanged(field, value) {
+  QA.items.forEach(it => { if (!it.touched[field]) it.v[field] = value; });
+  qaRender();
+}
+function qaItemSet(i, field, value) {
+  QA.items[i].v[field] = value;
+  QA.items[i].touched[field] = true;
+}
+function qaToggleDetails(i) { QA.items[i].open = !QA.items[i].open; qaRender(); }
 // index = -1 : chaque photo devient un nouvel article ; sinon, photos ajoutees a cet article.
 function qaAddPhotos(input, index) {
   const files = Array.from(input.files || []);
@@ -4116,7 +4140,7 @@ function qaAddPhotos(input, index) {
   let chain = Promise.resolve();
   files.forEach(file => {
     chain = chain.then(() => new Promise(resolve => resizeImageToDataUrl(file, 1200, data => {
-      if (index < 0) QA.items.push({name: '', photos: [data]});
+      if (index < 0) QA.items.push({name: '', photos: [data], v: qaDefaults(), touched: {}, open: false});
       else if (QA.items[index].photos.length < 5) QA.items[index].photos.push(data);
       else document.getElementById('qaMsg').innerHTML = '<div class="msg error">'+t('qa_max_photos')+'</div>';
       resolve();
@@ -4132,10 +4156,13 @@ function qaRemovePhoto(i, k) {
 function qaRender() {
   const list = document.getElementById('qaList');
   if (!list) return;
+  const box = 'display:block;width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid var(--border);border-radius:9px;font-size:15px';
+  const small = (i, f, label, type) => `<div style="flex:1;min-width:120px"><div class="muted" style="font-size:12px;margin-bottom:2px">${label}</div>
+    <input ${type === 'text' ? 'placeholder="' + t('qa_sizes_ph') + '"' : 'type="number" min="0" inputmode="numeric"'} value="${escapeHtml(QA.items[i].v[f] ?? '')}" oninput="qaItemSet(${i}, '${f}', this.value)" style="${box}"></div>`;
   list.innerHTML = QA.items.length ? '<div style="font-weight:700;margin-bottom:6px">'+tf('qa_list', {n: QA.items.length})+'</div>' + QA.items.map((it, i) => `
     <div style="border:1px solid var(--border);border-radius:12px;padding:10px;margin-bottom:10px">
-      <input placeholder="${t('qa_name_ph')}" value="${escapeHtml(it.name)}" oninput="QA.items[${i}].name=this.value" style="display:block;width:100%;box-sizing:border-box;margin-bottom:8px;padding:10px 12px;border:1px solid var(--border);border-radius:9px;font-size:15px">
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <input placeholder="${t('qa_name_ph')}" value="${escapeHtml(it.name)}" oninput="QA.items[${i}].name=this.value" style="${box};margin-bottom:8px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
         ${it.photos.map((p, k) => `<div style="position:relative">
           <img src="${p}" alt="" style="width:60px;height:60px;object-fit:cover;border-radius:8px;border:${k === 0 ? '2px solid var(--blue)' : '1px solid var(--border)'}">
           ${k === 0 ? '<div style="position:absolute;bottom:2px;left:2px;right:2px;background:rgba(0,0,0,.6);color:#fff;font-size:9px;text-align:center;border-radius:4px">'+t('qa_main')+'</div>' : ''}
@@ -4143,6 +4170,18 @@ function qaRender() {
         </div>`).join('')}
         ${it.photos.length < 5 ? `<label class="btn btn-ghost btn-sm" style="cursor:pointer">${t('qa_more_photos')}<input type="file" accept="image/*" multiple style="display:none" onchange="qaAddPhotos(this, ${i})"></label>` : ''}
       </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${small(i, 'price', t('qa_price'))}
+        ${small(i, 'stock', t('qa_item_stock'))}
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="qaToggleDetails(${i})">${t(it.open ? 'qa_less_details' : 'qa_more_details')}</button>
+      ${it.open ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        ${small(i, 'compare', t('qa_compare'))}
+        ${small(i, 'cost', t('qa_cost'))}
+        ${small(i, 'sizes', t('qa_sizes'), 'text')}
+        <div style="flex:1;min-width:120px"><div class="muted" style="font-size:12px;margin-bottom:2px">${t('qa_category')}</div>
+          <select onchange="qaItemSet(${i}, 'category', this.value)" style="${box}">${qaCategoryOptions(it.v.category)}</select></div>
+      </div>` : ''}
     </div>`).join('') : '';
   const btn = document.getElementById('qaCreateBtn');
   if (btn) btn.textContent = tf('qa_create', {n: QA.items.length});
@@ -4157,28 +4196,27 @@ function qaCreate() {
   const msg = document.getElementById('qaMsg');
   if (!QA.items.length) { msg.innerHTML = '<div class="msg error">'+t('qa_empty')+'</div>'; return; }
   if (QA.items.some(it => !it.name.trim())) { msg.innerHTML = '<div class="msg error">'+t('qa_name_missing')+'</div>'; return; }
-  const price = Number(document.getElementById('qaPrice').value || 0);
-  if (!price) { msg.innerHTML = '<div class="msg error">'+t('qa_price_missing')+'</div>'; return; }
-  const stock = Math.max(0, Math.floor(Number(document.getElementById('qaStock').value || 0)));
-  const sizes = document.getElementById('qaSizes').value.split(/[,;\/]+/).map(x => x.trim()).filter(Boolean);
-  const common = {
-    boutique_id: CURRENT.id, price,
-    compare_at_price: document.getElementById('qaCompare').value,
-    cost_price: document.getElementById('qaCost').value,
-    stock_qty: stock, status: document.getElementById('qaStatus').value,
-    category_id: document.getElementById('qaCategory').value || null,
-    is_physical: true, track_inventory: true,
-    options_json: JSON.stringify(sizes.length ? [{name: 'Taille', values: sizes}] : []),
-    variants: qaVariants(sizes, stock),
-  };
+  const noPrice = QA.items.find(it => !Number(it.v.price || 0));
+  if (noPrice) { msg.innerHTML = '<div class="msg error">'+escapeHtml(tf('qa_item_price_missing', {name: noPrice.name.trim()}))+'</div>'; return; }
+  const status = document.getElementById('qaStatus').value;
   const btn = document.getElementById('qaCreateBtn');
   btn.disabled = true;
   const errors = [];
   let done = 0, chain = Promise.resolve();
   QA.items.forEach((it, i) => {
+    const stock = Math.max(0, Math.floor(Number(it.v.stock || 0)));
+    const sizes = String(it.v.sizes || '').split(/[,;\/]+/).map(x => x.trim()).filter(Boolean);
+    const payload = {
+      boutique_id: CURRENT.id, name: it.name.trim(), price: Number(it.v.price),
+      compare_at_price: it.v.compare, cost_price: it.v.cost, stock_qty: stock, status,
+      category_id: it.v.category || null, is_physical: true, track_inventory: true,
+      options_json: JSON.stringify(sizes.length ? [{name: 'Taille', values: sizes}] : []),
+      variants: qaVariants(sizes, stock),
+      image_url: it.photos[0], extra_images: it.photos.slice(1),
+    };
     chain = chain.then(() => {
       msg.innerHTML = '<div class="msg success">'+tf('qa_progress', {i: i + 1, n: QA.items.length})+'</div>';
-      return post('/products?action=create', Object.assign({}, common, {name: it.name.trim(), image_url: it.photos[0], extra_images: it.photos.slice(1)}))
+      return post('/products?action=create', payload)
         .then(({data}) => { if (data.success) { done++; it.created = true; } else errors.push(tf('qa_failed', {name: it.name, msg: data.message})); });
     });
   });
